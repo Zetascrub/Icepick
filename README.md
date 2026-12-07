@@ -1,0 +1,129 @@
+# IcePick
+
+> **v0.5 — _Live Wire_**
+
+A lightweight, modular, auditable security-testing orchestrator. IcePick
+coordinates established tools, enforces authorised scope, captures reproducible
+evidence, and turns observations into structured, report-ready assessment data.
+It is built to be the **first tool you run** on an engagement: aim it at a host
+and watch it enumerate services, match known vulnerabilities, run unauthenticated
+checks, and organise all the evidence for you.
+
+See [`Icepick_Design_v0.2.md`](Icepick_Design_v0.2.md) for the design.
+
+## What it does
+
+**Discover**
+- Nmap service enumeration with version detection over a target set.
+- Port coverage: `top-100` (default), an explicit spec (`22,80,8000-8100`),
+  `all` for a full 1–65535 sweep, and an opt-in `--udp` top-ports sweep.
+- Scope validated and resolved **before** anything runs; invalid or out-of-scope
+  targets are rejected (fails closed). Bounded nmap argv, no shell interpolation.
+
+**Assess**
+- **Offline version→CVE matching** against a bundled, public-domain NVD catalog
+  (102k+ signatures) — no licence, no live API at match time. Distro-backport
+  aware; matches are hints (`suspected`), not confirmations.
+- Hand-authored **exposure/hygiene rules** (cleartext services, exposed DBs,
+  dangerous services, EOL software) — consolidated one finding per issue across
+  all affected hosts.
+
+**Verify (checks)** — unauthenticated vulnerability checks that gather real evidence:
+- Anonymous FTP, SMB/NFS share enumeration (NSE + `enum4linux-ng`), MySQL empty
+  password, SMTP user enumeration, DNS version/zone-transfer, TLS config, and
+  more. Safe tier by default; `--confirm` enables active checks that trigger a
+  backdoor/exploit to confirm it (vsftpd 2.3.4, UnrealIRCd, distcc, RMI, …).
+
+**Web recon** — HTTP fingerprinting, security headers, dangerous methods, and a
+**deep directory search** (curated high-signal paths merged with a SecLists
+wordlist) via nuclei / feroxbuster / ffuf / sqlmap / sslscan when installed.
+
+**Evidence & reporting**
+- Every tool run preserves raw output, exact argv, tool version, timestamps,
+  exit code, SHA-256 hashes and the config snapshot.
+- Findings separate **observation / confidence / verification**; a confirmed
+  check upgrades the finding's verification.
+- Exports `assessment.json` + a readable `summary.md`; re-runs diff and preserve
+  history.
+
+Tools that aren't installed are reported and skipped — never fatal (graceful
+degradation for a Pi cyberdeck, Kali or Exegol).
+
+## Install
+
+```bash
+pip install -e .        # or: pip install -r requirements.txt
+```
+
+Requires **nmap**. For the full battery, run inside **Exegol** or **Kali**
+(nuclei, feroxbuster/ffuf, sqlmap, sslscan, enum4linux-ng, dig). A refreshable
+NVD catalog ships in `data/nvd_catalog.db`.
+
+## Use
+
+```bash
+icepick doctor                       # report tool availability
+
+# Aim-and-enumerate: scan, then auto-launch per-service deep enumeration
+# (web recon + service checks) in one go
+icepick enumerate --target 192.168.56.104 --name lab
+icepick enumerate --target 192.168.56.104 --name lab --confirm   # + active checks
+icepick scan --target 192.168.56.104 --name lab --deep           # equivalent
+
+# Full control
+icepick scan --scope scope.txt --name lab --ports all --udp
+icepick scan --config assessment.yaml
+
+# Follow-ups on a saved assessment
+icepick web <id>                     # web recon only
+icepick check <id> --confirm         # service checks only
+icepick verify <id>                  # corroborate observations
+icepick recheck <id>                 # re-run and diff
+icepick findings <id>                # list consolidated findings
+icepick import nvd                   # (re)build the offline CVE catalog
+```
+
+`scope.txt` is one target per line (IPs, hostnames or CIDR; `#` comments):
+
+```
+# isolated lab
+192.168.56.104
+```
+
+### Config file
+
+```yaml
+name: metasploitable-lab
+scope:
+  targets: [192.168.56.104]
+  exclusions: []
+profile: safe
+ports: top-100          # or "22,80,443", "1-1000", or "all"
+udp: false              # true adds a top UDP-ports sweep (needs root)
+output_dir: runs
+limits:
+  host_timeout: 900
+  max_targets: 4096
+```
+
+Output lands in `runs/<assessment_id>/`: `config.yaml`, `assessment.json`,
+`summary.md`, and `evidence/`.
+
+> **Authorised use only.** IcePick is for systems you own or are explicitly
+> authorised to test. Active checks (`--confirm`) trigger real exploits/backdoors
+> and belong on lab targets.
+
+## Test
+
+```bash
+pytest
+```
+
+Unit/fixture tests cover parsing, scope rejection, config, CVE matching, checks,
+tool adapters and export. The Metasploitable integration test is skipped unless
+`ICEPICK_LAB_TARGET` is set and nmap is installed.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). The bundled NVD data is US-government public
+domain. Third-party tools are invoked, not redistributed.

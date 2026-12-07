@@ -1,0 +1,238 @@
+"""v0.5.1: external-tool verification adapters (parsing/verdict/gating)."""
+import json
+
+from icepick import tools
+
+
+def test_web_url_scheme():
+    assert tools.web_url("h", 3000, "ppp") == "http://h:3000/"
+    assert tools.web_url("h", 443, "https") == "https://h:443/"
+    assert tools.web_url("h", 8443, "unknown") == "https://h:8443/"
+
+
+def test_select_adapters_gates_active_and_surface(monkeypatch):
+    monkeypatch.setattr(tools._Base, "available", lambda self: True)
+    # http service, no confirm -> nuclei + content discovery (safe), not sqlmap.
+    ids = {a.id for a in tools.select_adapters("http", 80, confirm=False)}
+    assert "nuclei" in ids and "content_discovery" in ids
+    assert "sqlmap" not in ids                       # active
+    assert "sslscan" not in ids                      # not a TLS service
+    assert "sqlmap" in {a.id for a in tools.select_adapters("http", 80, confirm=True)}
+    assert "sslscan" in {a.id for a in tools.select_adapters("https", 443, False)}
+    # ssh is not web -> nothing web applies
+    assert tools.select_adapters("ssh", 22, confirm=True) == []
+
+
+def test_missing_adapters_reports_uninstalled(monkeypatch):
+    monkeypatch.setattr(tools._Base, "available", lambda self: False)
+    miss = tools.missing_adapters("http", 80, confirm=False)
+    assert "nuclei" in miss
+
+
+def test_nuclei_parse_confirms_on_hits(monkeypatch):
+    out = "\n".join([
+        json.dumps({"template-id": "apache-version", "info": {"severity": "info"},
+                    "matched-at": "http://h/"}),
+        json.dumps({"template-id": "cors-misconfig", "info": {"severity": "medium"},
+                    "matched-at": "http://h/api"}),
+        "not-json-noise",
+    ])
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (out, "", 0))
+    r = tools.NucleiAdapter().run("h", 80, "http", 5)
+    assert r["verdict"] == "confirmed"
+    assert "cors-misconfig" in r["output"]
+    # empty output -> inconclusive
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: ("", "", 0))
+    assert tools.NucleiAdapter().run("h", 80, "http", 5)["verdict"] == "inconclusive"
+
+
+def test_content_discovery_confirms_on_sensitive(monkeypatch):
+    out = "\n".join([
+        json.dumps({"type": "response", "url": "http://h/ftp/coupons_2013.md.bak",
+                    "status": 200}),
+        json.dumps({"type": "response", "url": "http://h/robots.txt", "status": 200}),
+    ])
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (out, "", 0))
+    monkeypatch.setattr(tools.ContentDiscoveryAdapter, "tool", "feroxbuster")
+    r = tools.ContentDiscoveryAdapter().run("h", 80, "http", 5)
+    assert r["verdict"] == "confirmed"                # .bak is sensitive
+    assert "coupons_2013.md.bak" in r["output"]
+
+
+def test_sqlmap_confirms_on_vulnerable(monkeypatch):
+    out = ("sqlmap identified the following injection point\n"
+           "Parameter: q (GET)\n    Type: boolean-based blind")
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (out, "", 0))
+    r = tools.SqlmapAdapter().run("h", 80, "http", 5)
+    assert r["verdict"] == "confirmed" and r["active"]
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: ("all tested, not injectable", "", 0))
+    assert tools.SqlmapAdapter().run("h", 80, "http", 5)["verdict"] == "inconclusive"
+
+
+def test_gentle_throttles_web_tools(monkeypatch):
+    seen = {}
+
+    def fake(argv, *a, **k):
+        seen["argv"] = argv
+        return "", "", 0
+    monkeypatch.setattr(tools, "_run", fake)
+    monkeypatch.setattr(tools.ContentDiscoveryAdapter, "tool", "feroxbuster")
+    tools.ContentDiscoveryAdapter().run("h", 80, "http", 5, gentle=True)
+    assert "4" in seen["argv"] and "--rate-limit" in seen["argv"]
+    assert "-k" in seen["argv"]            # accept self-signed HTTPS certs
+    tools.NucleiAdapter().run("h", 80, "http", 5, gentle=True)
+    assert "20" in seen["argv"]            # rate-limit lowered from 150
+
+
+def test_new_adapters_apply_to_their_services(monkeypatch):
+    monkeypatch.setattr(tools._Base, "available", lambda self: True)
+    ids = {a.id for a in tools.select_adapters("netbios-ssn", 445, confirm=False)}
+    assert "enum4linux" in ids
+    assert "dns_recon" in {a.id for a in tools.select_adapters("domain", 53, False)}
+    # enum4linux/dns are safe (not active) and must not apply to a web port
+    assert "enum4linux" not in {a.id for a in tools.select_adapters("http", 80, True)}
+
+
+def test_enum4linux_parse(tmp_path):
+    import json as _json
+    jf = tmp_path / "e4l.json"
+    jf.write_text(_json.dumps({"shares": {"tmp": {}, "IPC$": {}},
+                               "users": {"msfadmin": {}},
+                               "os_info": {"OS": "Unix (Samba 3.0.20)"}}))
+    shares, users, os_info = tools._parse_enum4linux_json(str(jf))
+    assert shares == ["IPC$", "tmp"] and users == ["msfadmin"]
+    assert "Samba" in os_info
+    # Missing/garbage file -> empty, never raises.
+    assert tools._parse_enum4linux_json(str(tmp_path / "nope.json")) == ([], [], "")
+
+
+def test_content_discovery_merges_seclists(monkeypatch, tmp_path):
+    wl = tmp_path / "common.txt"
+    wl.write_text("adminpanel\nsecret-dir\nrobots.txt\n")   # robots dup with curated
+    monkeypatch.setattr(tools, "_SECLISTS_DIRS", (str(wl),))
+    path = tools.ContentDiscoveryAdapter()._wordlist(gentle=False)
+    words = open(path).read().splitlines()
+    assert "adminpanel" in words and "secret-dir" in words
+    assert words.count("robots.txt") == 1                   # deduped
+    # gentle skips the big list
+    gpath = tools.ContentDiscoveryAdapter()._wordlist(gentle=True)
+    assert "adminpanel" not in open(gpath).read()
+
+
+def test_sslscan_confirms_on_weak(monkeypatch):
+    out = "SSLv3   enabled\nTLSv1.2  enabled\nCertificate expired"
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (out, "", 0))
+    r = tools.SslscanAdapter().run("h", 443, "https", 5)
+    assert r["verdict"] == "confirmed"
+    assert any("sslv3" in d.lower() for d in r["detail"])
+
+
+def test_edb_term_reduces_to_major_minor():
+    assert tools._edb_term("vsftpd", "2.3.4") == "vsftpd 2.3"
+    assert tools._edb_term("ProFTPD", "1.3") == "ProFTPD 1.3"
+    assert tools._edb_term("Foo", "") == "Foo"
+
+
+def test_searchsploit_parses_hits_and_term(monkeypatch):
+    blob = ('{"RESULTS_EXPLOIT":[{"Title":"vsftpd 2.3.4 Backdoor Command Execution",'
+            '"EDB-ID":"17491","Path":"/x"}]}')
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (blob, "", 0))
+    r = tools.searchsploit("vsftpd", "2.3.4")
+    assert r["hits"][0]["id"] == "17491"
+    assert r["argv"][-1] == "vsftpd 2.3"          # searched by major.minor
+
+
+def test_smb_entries_filters_headers_and_totals():
+    out = ("Domain=[WORKGROUP] OS=[Unix]\n"
+           "  .                                   D        0  Mon\n"
+           "  ..                                  D        0  Mon\n"
+           "  passwords.txt                       N      123  Mon\n"
+           "  secret                              D        0  Mon\n"
+           "\t\t50000 blocks of size 1024. 20000 blocks available")
+    e = tools._smb_entries(out)
+    assert "passwords.txt" in e and "secret" in e
+    assert "." not in e and ".." not in e
+    assert not any("blocks of size" in x for x in e)
+
+
+def test_smb_spider_lists_readable_shares(monkeypatch):
+    def fake_run(argv, timeout, stdin=None):
+        if "-L" in argv:
+            return ("Disk|tmp|temp\nDisk|IPC$|ipc\nDisk|opt|\n", "", 0)
+        if argv[1].endswith("/tmp"):
+            return ("  loot.txt  N  10  Mon\n", "", 0)
+        if argv[1].endswith("/opt"):
+            return ("NT_STATUS_ACCESS_DENIED", "", 1)
+        return ("", "", 0)
+    monkeypatch.setattr(tools, "_run", fake_run)
+    r = tools.smb_spider("h")
+    assert "tmp" in r["readable"] and "loot.txt" in r["readable"]["tmp"]
+    assert "opt" not in r["readable"]          # access denied
+    assert "IPC$" not in r["shares"]           # admin share filtered
+
+
+def test_screenshot_adapter_applies_to_web_only():
+    a = next(x for x in tools.ADAPTERS if x.id == "screenshot")
+    assert a.applies("http", 80) and a.applies("unknown", 8080)
+    assert not a.applies("ssh", 22)
+
+
+def test_screenshot_adapter_returns_png_bytes(monkeypatch):
+    monkeypatch.setattr(tools, "_browser", lambda: "/usr/bin/chromium")
+
+    def fake_run(argv, timeout, stdin=None):
+        path = next(a.split("=", 1)[1] for a in argv if a.startswith("--screenshot="))
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n")
+        return ("", "", 0)
+
+    monkeypatch.setattr(tools, "_run", fake_run)
+    a = next(x for x in tools.ADAPTERS if x.id == "screenshot")
+    r = a.run("h", 80, "http", 30)
+    assert isinstance(r["raw"], bytes) and r["raw"].startswith(b"\x89PNG")
+    assert r["ext"] == "png" and r["verdict"] == "inconclusive"
+
+
+def test_mysql_databases_parses(monkeypatch):
+    monkeypatch.setattr(tools, "_run",
+                        lambda a, t, stdin=None: ("information_schema\ndvwa\nmysql\n", "", 0))
+    r = tools.mysql_databases("h")
+    assert r["dbs"] == ["information_schema", "dvwa", "mysql"]
+    assert "--skip-ssl" in r["argv"]
+
+
+def test_postgres_databases_parses(monkeypatch):
+    monkeypatch.setattr(tools, "_run", lambda a, t, stdin=None: ("postgres\napp\n", "", 0))
+    r = tools.postgres_databases("h")
+    assert r["dbs"] == ["postgres", "app"]
+    assert any(a.startswith("postgresql://postgres:postgres@h") for a in r["argv"])
+
+
+def test_db_databases_empty_on_error(monkeypatch):
+    monkeypatch.setattr(tools, "_run", lambda a, t, stdin=None: ("", "connection refused", 1))
+    assert tools.mysql_databases("h")["dbs"] == []
+
+
+def test_mongodb_request_is_well_framed():
+    import struct
+    req = tools._mongo_request()
+    # messageLength header matches the actual bytes, opCode is OP_MSG (2013).
+    length, _reqid, _respto, opcode = struct.unpack("<iiii", req[:16])
+    assert length == len(req) and opcode == 2013
+
+
+def test_mongodb_classify_verdicts():
+    assert tools._mongo_classify(b"")[0] == "inconclusive"            # no reply
+    assert tools._mongo_classify(b"x" * 16 + b"...databases...totalSize...")[0] \
+        == "confirmed"                                               # listed dbs, no auth
+    assert tools._mongo_classify(b"x" * 16 + b"command requires authentication")[0] \
+        == "inconclusive"                                           # auth enforced
+    assert tools._mongo_classify(b"x" * 16 + b"not authorized on admin")[0] \
+        == "inconclusive"
+
+
+def test_mongodb_adapter_applies_and_native():
+    a = next(x for x in tools.ADAPTERS if x.id == "mongodb_unauth")
+    assert a.available() and not a.active          # no external tool, safe/default
+    assert a.applies("mongodb", 27017) and a.applies("x", 27018)
+    assert not a.applies("http", 80)

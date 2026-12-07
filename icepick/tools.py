@@ -1,0 +1,624 @@
+"""External-tool verification adapters — v0.5.1 (Live Wire, continued).
+
+Each adapter wraps a mature tool (nuclei, feroxbuster/ffuf, sqlmap, sslscan)
+behind the same check-result shape as the NSE checks in `checks.py`, so
+`icepick check` runs them uniformly. Safe adapters run by default; active
+(intrusive) ones run only with confirm=True. A tool that is not installed is
+reported as unavailable and skipped — never fatal.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import re
+import shutil
+import socket
+import struct
+import subprocess
+
+# Web service names (mirror webrecon) + common web ports.
+_WEB = {"http", "https", "http-proxy", "http-alt", "https-alt", "ssl/http"}
+_WEB_PORTS = {80, 443, 591, 3000, 3001, 4200, 5000, 8000, 8008, 8080, 8081,
+              8088, 8443, 8888, 9000, 9090}
+_TLS = {"https", "https-alt", "ssl/http", "smtps", "imaps", "pop3s"}
+_TLS_PORTS = {443, 8443, 9443}
+_SMB = {"netbios-ssn", "microsoft-ds", "smb"}
+_SMB_PORTS = {139, 445}
+_DNS = {"domain", "dns"}
+_DNS_PORTS = {53}
+
+# A larger discovery wordlist to merge with the curated high-signal paths when
+# present (exegol/Kali ship SecLists). First existing path wins.
+_SECLISTS_DIRS = (
+    "/usr/share/seclists/Discovery/Web-Content/common.txt",
+    "/usr/share/wordlists/dirb/common.txt",
+)
+
+
+def _discovery_wordlist_file() -> str | None:
+    for p in _SECLISTS_DIRS:
+        if __import__("pathlib").Path(p).is_file():
+            return p
+    return None
+
+# Curated, high-signal paths for content discovery (targets the known lab
+# exposures: Juice Shop /ftp files, VCS/secret/backup leftovers).
+CONTENT_PATHS = [
+    "ftp", "ftp/acquisition.md", "ftp/coupons_2013.md.bak", "ftp/package.json.bak",
+    "ftp/legal.md", "ftp/eastere.gg", "ftp/encrypt.pyc", "ftp/suspicious_errors.yml",
+    "ftp/incident-support.kdbx", "ftp/announcement_encrypted.md",
+    ".git/config", ".git/HEAD", ".env", ".svn/entries", ".htaccess", ".htpasswd",
+    "backup", "backup.zip", "backup.sql", "db.sql", "dump.sql",
+    "admin", "administrator", "config.php", "config.json", "web.config",
+    "wp-config.php.bak", "phpinfo.php", "server-status", "server-info",
+    "robots.txt", "sitemap.xml", "metrics", "api", "rest", "swagger.json",
+    "api-docs", "console", "debug", "test", "phpMyAdmin",
+]
+_SENSITIVE = re.compile(
+    r"\.bak$|\.git|\.env|\.svn|backup|\.sql$|\.kdbx|\.pyc|password|secret|"
+    r"config|htpasswd|id_rsa|phpinfo|server-(status|info)|\.key", re.I)
+
+
+def _now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def web_url(asset: str, port: int, service: str) -> str:
+    scheme = "https" if (service or "").lower() in _TLS or port in _TLS_PORTS else "http"
+    return f"{scheme}://{asset}:{port}/"
+
+
+def _run(argv: list[str], timeout: float, stdin: str | None = None):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           input=stdin)
+        return p.stdout, p.stderr, p.returncode
+    except subprocess.TimeoutExpired as exc:
+        return (exc.stdout or "") if isinstance(exc.stdout, str) else "", \
+               f"timeout after {timeout}s", None
+    except OSError as exc:
+        return "", str(exc), None
+
+
+def _excerpt(lines: list[str], limit: int = 600) -> str:
+    return "\n".join(lines)[:limit]
+
+
+class _Base:
+    module = "tool_check"
+    active = False
+    ext = "txt"
+
+    def available(self) -> bool:
+        return shutil.which(self.tool) is not None
+
+    def applies(self, service: str, port: int) -> bool:
+        raise NotImplementedError
+
+    def run(self, asset: str, port: int, service: str, timeout: float,
+            gentle: bool = False) -> dict:
+        raise NotImplementedError
+
+    def _result(self, argv, raw, stderr, code, started, verdict, output, detail):
+        return {"check_id": self.id, "title": self.title, "active": self.active,
+                "tool": self.tool, "module": self.module, "ext": self.ext,
+                "available": True, "argv": argv, "raw": raw, "stderr": stderr,
+                "exit_code": code, "started_at": started, "ended_at": _now(),
+                "verdict": verdict, "output": output, "detail": detail}
+
+
+class NucleiAdapter(_Base):
+    id = "nuclei"
+    tool = "nuclei"
+    title = "nuclei templated web scan"
+    ext = "jsonl"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _WEB or port in _WEB_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        url = web_url(asset, port, service)
+        # Detection-only tags (no payload-sending sqli/xss/rce/ssrf — those are
+        # the active tier / sqlmap). Bounding also keeps the run inside the
+        # per-check timeout; a full template run is far too slow.
+        argv = ["nuclei", "-u", url, "-jsonl", "-silent", "-nc",
+                "-tags", ("exposure,exposures,misconfig,misconfiguration,config,"
+                          "backup,tech,cve,default-login,disclosure,takeover"),
+                "-severity", "low,medium,high,critical",
+                "-rate-limit", "20" if gentle else "150",
+                "-c", "10" if gentle else "25",
+                "-timeout", "6", "-retries", "1"]
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        hits = []
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                j = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            sev = (j.get("info") or {}).get("severity", "?")
+            hits.append(f"{sev}: {j.get('template-id')} @ {j.get('matched-at', url)}")
+        verdict = "confirmed" if hits else "inconclusive"
+        return self._result(argv, out, err, code, started, verdict,
+                            _excerpt(hits), [h.split(':', 1)[0] for h in hits])
+
+
+class ContentDiscoveryAdapter(_Base):
+    id = "content_discovery"
+    title = "content discovery (exposed files/paths)"
+
+    @property
+    def tool(self):
+        return "feroxbuster" if shutil.which("feroxbuster") else "ffuf"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _WEB or port in _WEB_PORTS
+
+    def _wordlist(self, gentle: bool = False) -> str:
+        import tempfile
+        paths = list(CONTENT_PATHS)
+        extra = None if gentle else _discovery_wordlist_file()  # deep sweep when calm
+        if extra:
+            seen = set(paths)
+            for line in open(extra, encoding="utf-8", errors="ignore"):
+                w = line.strip().lstrip("/")
+                if w and not w.startswith("#") and w not in seen:
+                    seen.add(w)
+                    paths.append(w)
+        f = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        f.write("\n".join(paths) + "\n")
+        f.close()
+        return f.name
+
+    def run(self, asset, port, service, timeout, gentle=False, base_url=None):
+        # base_url: set by the follow-up wave to fuzz *under* a directory the
+        # first pass discovered, instead of the site root.
+        url = base_url or web_url(asset, port, service)
+        if not url.endswith("/"):
+            url += "/"
+        wl = self._wordlist(gentle)
+        started = _now()
+        # -k/--insecure: internal HTTPS almost always uses a self-signed cert;
+        # without this feroxbuster refuses to connect ("Could not connect to any
+        # target") and content discovery silently skips every HTTPS service.
+        if self.tool == "feroxbuster":
+            argv = ["feroxbuster", "-u", url, "-w", wl, "--silent", "-k",
+                    "--no-recursion", "--json", "-s", "200,301,302,401,403",
+                    "-t", "4" if gentle else "20"]
+            if gentle:
+                argv += ["--rate-limit", "20"]
+        else:  # ffuf
+            argv = ["ffuf", "-u", f"{url}FUZZ", "-w", wl, "-mc",
+                    "200,301,302,401,403", "-of", "json", "-o", "/dev/stdout", "-s",
+                    "-k", "-t", "4" if gentle else "40"]
+        out, err, code = _run(argv, timeout)
+        import contextlib
+        import os
+        with contextlib.suppress(OSError):
+            os.unlink(wl)
+        found = _parse_discovery(out, self.tool)
+        sensitive = [f for f in found if _SENSITIVE.search(f["url"])]
+        verdict = "confirmed" if sensitive else "inconclusive"
+        lines = [f"{f['status']} {f['url']}" for f in (sensitive or found)]
+        return self._result(argv, out, err, code, started, verdict,
+                            _excerpt(lines), [f["url"] for f in found])
+
+
+def _parse_discovery(out: str, tool: str) -> list[dict]:
+    found = []
+    if tool == "feroxbuster":
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                j = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if j.get("type") == "response" and j.get("url"):
+                found.append({"url": j["url"], "status": j.get("status", "?")})
+    else:  # ffuf json blob
+        try:
+            j = json.loads(out)
+            for r in j.get("results", []):
+                found.append({"url": r.get("url", ""), "status": r.get("status", "?")})
+        except json.JSONDecodeError:
+            pass
+    return found
+
+
+class SqlmapAdapter(_Base):
+    id = "sqlmap"
+    tool = "sqlmap"
+    title = "SQL injection (sqlmap)"
+    active = True
+
+    def applies(self, service, port):
+        return (service or "").lower() in _WEB or port in _WEB_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        url = web_url(asset, port, service)
+        argv = ["sqlmap", "-u", url, "--batch", "--crawl=1", "--forms",
+                "--level=1", "--risk=1", "--smart", "--flush-session",
+                "--disable-coloring", "--threads=1" if gentle else "--threads=4"]
+        if gentle:
+            argv.append("--delay=1")
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        low = out.lower()
+        injectable = ("is vulnerable" in low or "sqlmap identified the following"
+                      in low or re.search(r"parameter:.*(injectab|type:)", low))
+        verdict = "confirmed" if injectable else "inconclusive"
+        params = re.findall(r"Parameter: .*", out)
+        return self._result(argv, out, err, code, started, verdict,
+                            _excerpt(params or out.splitlines()[-8:]), params)
+
+
+class SslscanAdapter(_Base):
+    id = "sslscan"
+    tool = "sslscan"
+    title = "TLS configuration (sslscan)"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _TLS or port in _TLS_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):  # sslscan is light already
+        target = f"{asset}:{port}"
+        argv = ["sslscan", "--no-colour", target]
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        weak = []
+        for line in out.splitlines():
+            low = line.lower()
+            if "enabled" in low and any(p in low for p in
+                                        ("sslv2", "sslv3", "tlsv1.0", "tlsv1.1")):
+                weak.append(line.strip())
+            elif re.search(r"(rc4|des|md5|null|export|40|56)\b", low) and "enabled" in low:
+                weak.append(line.strip())
+            elif "expired" in low or "self-signed" in low:
+                weak.append(line.strip())
+        verdict = "confirmed" if weak else "inconclusive"
+        return self._result(argv, out, err, code, started, verdict,
+                            _excerpt(weak), weak[:10])
+
+
+def _browser() -> str | None:
+    for b in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
+        p = shutil.which(b)
+        if p:
+            return p
+    return None
+
+
+class ScreenshotAdapter(_Base):
+    id = "screenshot"
+    tool = "chromium"
+    title = "web page screenshot"
+    module = "screenshot"
+    ext = "png"
+
+    def available(self):
+        return _browser() is not None
+
+    def applies(self, service, port):
+        return (service or "").lower() in _WEB or port in _WEB_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        import contextlib
+        import os
+        import tempfile
+        url = web_url(asset, port, service)
+        fd = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        fd.close()
+        argv = [_browser(), "--headless=new", "--disable-gpu", "--no-sandbox",
+                "--hide-scrollbars", "--ignore-certificate-errors",
+                "--window-size=1280,800", "--virtual-time-budget=6000",
+                f"--screenshot={fd.name}", url]
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        png = b""
+        with contextlib.suppress(OSError):
+            with open(fd.name, "rb") as f:
+                png = f.read()
+        with contextlib.suppress(OSError):
+            os.unlink(fd.name)
+        ok = len(png) > 0
+        # Evidence, not a vuln -> always inconclusive; the PNG is the raw output.
+        output = (f"screenshot captured ({len(png)} bytes) of {url}" if ok
+                  else f"screenshot failed: {(err or out)[:120]}")
+        return self._result(argv, png if ok else (err or out or "no output"),
+                            "" if ok else err, code or 0, started,
+                            "inconclusive", output, [url])
+
+
+def _parse_enum4linux_json(path: str) -> tuple[list[str], list[str], str]:
+    """(shares, users, os) from an enum4linux-ng JSON file; empty on any error."""
+    import json as _json
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            data = _json.load(fh)
+    except (OSError, ValueError):
+        return [], [], ""
+    oi = data.get("os_info") or {}
+    return (sorted((data.get("shares") or {}).keys()),
+            sorted((data.get("users") or {}).keys()),
+            oi.get("OS") or oi.get("os") or "")
+
+
+class Enum4linuxAdapter(_Base):
+    id = "enum4linux"
+    tool = "enum4linux-ng"
+    title = "SMB enumeration (enum4linux-ng)"
+    module = "smb_enum_tool"
+    ext = "json"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _SMB or port in _SMB_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        import tempfile
+        jf = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+        jf.close()
+        # -A: all simple enumeration (null session); -oJ writes structured JSON.
+        argv = ["enum4linux-ng", "-A", "-oJ", jf.name[:-5], asset]
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        shares, users, os_info = _parse_enum4linux_json(jf.name)
+        import contextlib
+        import os
+        with contextlib.suppress(OSError):
+            os.unlink(jf.name)
+        # Confirmed when a null/guest session yields real data (shares or users).
+        verdict = "confirmed" if (shares or users) else "inconclusive"
+        lines = []
+        if os_info:
+            lines.append(f"OS: {os_info}")
+        if shares:
+            lines.append("shares: " + ", ".join(shares))
+        if users:
+            lines.append(f"users ({len(users)}): " + ", ".join(users[:30]))
+        return self._result(argv, out, err, code, started, verdict,
+                            _excerpt(lines) or (out[:600]), shares + users)
+
+
+class DnsReconAdapter(_Base):
+    id = "dns_recon"
+    tool = "dig"
+    title = "DNS recon (version, zone transfer)"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _DNS or port in _DNS_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False, hostname=None):
+        started = _now()
+        lines, argvs, raw = [], [], []
+        ver_out, _, _ = _run(["dig", f"@{asset}", "-p", str(port),
+                              "version.bind", "chaos", "txt", "+short"], timeout)
+        argvs.append(f"dig @{asset} version.bind chaos txt")
+        raw.append("# version.bind\n" + ver_out)
+        if ver_out.strip():
+            lines.append("version.bind: " + ver_out.strip().strip('"'))
+        # Attempt a zone transfer for the host's own domain, when one is known.
+        domain = (hostname or "").split(".", 1)[1] if hostname and "." in hostname else None
+        axfr_hit = False
+        if domain:
+            axfr, _, _ = _run(["dig", f"@{asset}", "-p", str(port), "axfr", domain], timeout)
+            argvs.append(f"dig @{asset} axfr {domain}")
+            raw.append(f"# axfr {domain}\n" + axfr)
+            records = [ln for ln in axfr.splitlines()
+                       if ln and not ln.startswith(";") and "\t" in ln]
+            if len(records) > 1:   # more than the SOA => transfer succeeded
+                axfr_hit = True
+                lines.append(f"zone transfer of {domain} succeeded: {len(records)} records")
+        verdict = "confirmed" if axfr_hit else "inconclusive"
+        return self._result(argvs, "\n".join(raw), "", 0, started,
+                            verdict, _excerpt(lines) or "no DNS findings", argvs)
+
+
+_MONGO = {"mongodb", "mongod"}
+_MONGO_PORTS = {27017, 27018, 27019}
+
+
+def _mongo_request() -> bytes:
+    """An OP_MSG (2013) carrying {listDatabases:1, $db:"admin"} — a command that
+    needs the listDatabases privilege, so an auth-enabled server rejects it
+    unauthenticated while an open one answers. OP_MSG works on MongoDB 3.6+,
+    unlike the legacy OP_QUERY the mongodb-info NSE uses (gone in 5.1+)."""
+    doc = (b"\x10listDatabases\x00" + struct.pack("<i", 1)          # int32 field = 1
+           + b"\x02$db\x00" + struct.pack("<i", 6) + b"admin\x00")  # string field
+    doc = struct.pack("<i", len(doc) + 5) + doc + b"\x00"           # len prefix + end
+    body = struct.pack("<I", 0) + b"\x00" + doc                    # flagBits, section 0
+    return struct.pack("<iiii", 16 + len(body), 1, 0, 2013) + body  # msg header
+
+
+def _mongo_classify(resp: bytes) -> tuple[str, str]:
+    """(verdict, output) from a MongoDB wire reply. 'confirmed' only when
+    listDatabases returned data with no auth; an auth demand is *not* a finding."""
+    if len(resp) < 16:
+        return "inconclusive", "no MongoDB wire response"
+    low = resp.lower()
+    if any(m in low for m in (b"requires authentication", b"not authorized",
+                              b"unauthorized", b"authentication failed")):
+        return "inconclusive", "MongoDB enforces authentication (access controlled)"
+    if b"databases" in low or b"totalsize" in low:
+        return "confirmed", "listDatabases succeeded without credentials"
+    return "inconclusive", "no unauthenticated MongoDB access confirmed"
+
+
+def _mongo_probe(host: str, port: int, timeout: float) -> bytes:
+    """Send the OP_MSG and read back one framed reply (header says its length)."""
+    try:
+        with socket.create_connection((host, port), timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(_mongo_request())
+            resp = b""
+            while len(resp) < 16:
+                chunk = s.recv(16 - len(resp))
+                if not chunk:
+                    return resp
+                resp += chunk
+            total = struct.unpack("<i", resp[:4])[0]
+            while len(resp) < total:
+                chunk = s.recv(total - len(resp))
+                if not chunk:
+                    break
+                resp += chunk
+            return resp
+    except OSError:
+        return b""
+
+
+class MongoDbUnauthAdapter(_Base):
+    """Native MongoDB unauth check (no external client; Kali ships none that
+    speaks the modern protocol). Supersedes the mongodb-info NSE for 3.6+."""
+    id = "mongodb_unauth"
+    tool = "icepick"
+    title = "Unauthenticated MongoDB access"
+    module = "mongodb_probe"
+    ext = "bin"
+
+    def available(self):
+        return True
+
+    def applies(self, service, port):
+        return (service or "").lower() in _MONGO or port in _MONGO_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        started = _now()
+        resp = _mongo_probe(asset, port, min(timeout, 15))
+        verdict, output = _mongo_classify(resp)
+        argv = ["mongodb-opmsg", f"{asset}:{port}", "listDatabases"]
+        return self._result(argv, resp, "", 0, started, verdict, output,
+                            [output])
+
+
+ADAPTERS: tuple[_Base, ...] = (
+    NucleiAdapter(), ContentDiscoveryAdapter(), SqlmapAdapter(), SslscanAdapter(),
+    Enum4linuxAdapter(), DnsReconAdapter(), ScreenshotAdapter(),
+    MongoDbUnauthAdapter(),
+)
+
+
+def searchsploit_available() -> bool:
+    return shutil.which("searchsploit") is not None
+
+
+_SMB_ADMIN = {"IPC$", "ADMIN$", "print$"}        # noise: not loot shares
+_SMB_SKIP = ("NT_STATUS", "Domain=", "blocks of size", "session setup",
+             "Anonymous login", "smb:")
+
+
+def smb_spider_available() -> bool:
+    return shutil.which("smbclient") is not None
+
+
+def mysql_databases(host: str, port: int = 3306, timeout: float = 20) -> dict:
+    """List databases over an empty-root MySQL login (the confirmed weakness).
+    --skip-ssl: legacy MySQL (e.g. 5.0) rejects the modern client's TLS."""
+    argv = ["mysql", "-h", host, "-P", str(port), "-u", "root", "--skip-ssl",
+            "-N", "-e", "show databases;"]
+    started = _now()
+    out, err, code = _run(argv, timeout)
+    dbs = [ln.strip() for ln in out.splitlines() if ln.strip()] if code == 0 else []
+    return {"dbs": dbs, "argv": argv, "raw": out + (("\n" + err) if err else ""),
+            "started_at": started, "ended_at": _now(),
+            "exit_code": code if code is not None else 1}
+
+
+def postgres_databases(host: str, port: int = 5432, timeout: float = 20) -> dict:
+    """List non-template databases over the default postgres/postgres login."""
+    uri = f"postgresql://postgres:postgres@{host}:{port}/postgres"
+    argv = ["psql", uri, "-At", "-c",
+            "SELECT datname FROM pg_database WHERE NOT datistemplate;"]
+    started = _now()
+    out, err, code = _run(argv, timeout)
+    dbs = [ln.strip() for ln in out.splitlines() if ln.strip()] if code == 0 else []
+    return {"dbs": dbs, "argv": argv, "raw": out + (("\n" + err) if err else ""),
+            "started_at": started, "ended_at": _now(),
+            "exit_code": code if code is not None else 1}
+
+
+def _smb_entries(ls_output: str) -> list[str]:
+    """File/dir names from an `smbclient ls`, dropping headers, totals and . .."""
+    names = []
+    for line in ls_output.splitlines():
+        s = line.strip()
+        if not s or s in (".", "..") or any(s.startswith(p) or p in s for p in _SMB_SKIP):
+            continue
+        name = s.split("  ")[0].strip()               # first column, before the flags
+        if name and name not in (".", ".."):
+            names.append(name)
+    return names
+
+
+def smb_spider(host: str, timeout: float = 60) -> dict:
+    """Anonymously list shares and their top-level contents — a direct check of
+    what a null session can actually read (loot), not a suspected lead."""
+    # Allow SMB1 negotiation (min protocol floor, not a force) so legacy Samba
+    # hosts answer; modern servers still negotiate SMB2/3.
+    nt1 = "--option=client min protocol=NT1"
+    started = _now()
+    out, err, code = _run(["smbclient", "-L", f"//{host}", "-N", "-g", nt1], timeout)
+    shares = []
+    for line in out.splitlines():
+        parts = line.split("|")                        # -g: Disk|name|comment
+        if len(parts) >= 2 and parts[0].strip() == "Disk":
+            name = parts[1].strip()
+            if name and name not in _SMB_ADMIN:
+                shares.append(name)
+    readable: dict[str, list[str]] = {}
+    raws = [f"# shares\n{out}\n{err}"]
+    for sh in shares[:10]:
+        o, e, _ = _run(["smbclient", f"//{host}/{sh}", "-N", nt1, "-c", "ls"], timeout)
+        raws.append(f"# //{host}/{sh}\n{o}\n{e}")
+        if "NT_STATUS_ACCESS_DENIED" in (o + e) or "NT_STATUS_LOGON_FAILURE" in (o + e):
+            continue
+        entries = _smb_entries(o)
+        if entries:
+            readable[sh] = entries
+    return {"shares": shares, "readable": readable, "raw": "\n".join(raws),
+            "argv": ["smbclient", "-L", f"//{host}", "-N"],
+            "started_at": started, "ended_at": _now(),
+            "exit_code": code if code is not None else 1}
+
+
+def _edb_term(product: str, version: str) -> str:
+    """product + major.minor — specific enough to be relevant, loose enough to
+    match titles (which rarely carry the full patch version)."""
+    import re
+    m = re.match(r"\d+(?:\.\d+)?", (version or "").strip())
+    ver = m.group(0) if m else ""
+    return f"{product} {ver}".strip()
+
+
+def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
+    """Offline Exploit-DB lookup for a product+version. A *lead* on the suspected
+    version, never proof the service is vulnerable. Returns hits + provenance."""
+    argv = ["searchsploit", "--json", _edb_term(product, version)]
+    started = _now()
+    out, err, code = _run(argv, timeout)
+    hits: list[dict] = []
+    try:
+        for r in (json.loads(out).get("RESULTS_EXPLOIT") or []):
+            hits.append({"title": r.get("Title", ""), "id": r.get("EDB-ID", ""),
+                         "path": r.get("Path", "")})
+    except json.JSONDecodeError:
+        pass
+    return {"hits": hits, "argv": argv, "raw": out, "stderr": err,
+            "exit_code": code if code is not None else 1,
+            "started_at": started, "ended_at": _now()}
+
+
+def select_adapters(service: str, port: int, confirm: bool) -> list[_Base]:
+    """Installed, applicable adapters (active ones only when confirm=True)."""
+    return [a for a in ADAPTERS if a.applies(service, port)
+            and (confirm or not a.active) and a.available()]
+
+
+def missing_adapters(service: str, port: int, confirm: bool) -> list[str]:
+    """Names of applicable adapters whose tool is NOT installed (for a warning)."""
+    return [a.tool for a in ADAPTERS if a.applies(service, port)
+            and (confirm or not a.active) and not a.available()]

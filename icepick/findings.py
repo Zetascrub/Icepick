@@ -1,0 +1,444 @@
+"""Correlation and finding consolidation (design §4.3, §8 — Signal Noise).
+
+Observations are evaluated against a small, transparent, hand-authored ruleset
+(no CVE/vuln database, no third-party plugin content). Each rule match becomes a
+Finding; matches that share a (rule, signature) consolidate across hosts into one
+Finding listing every affected asset, while distinct rules/signatures stay
+separate (design §4.3). Severity comes from the rule — these are exposure and
+hygiene findings, never asserted CVEs.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from icepick import cve
+
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
+# Highest corroboration present wins when rolling observation verification up.
+_VERIF_RANK = {"confirmed": 0, "inconclusive": 1, "suspected": 2, "not_verified": 3}
+
+# --- service rules: service name -> (rule_id, category, severity, title, fix) ---
+# Each service maps to its single most relevant rule to avoid near-duplicate
+# findings; distinct problems still get distinct rules.
+_SERVICE_RULES: dict[str, tuple] = {}
+
+
+def _reg(services, rule_id, category, severity, title, fix):
+    for s in services:
+        _SERVICE_RULES[s] = (rule_id, category, severity, title, fix)
+
+
+# cleartext / unencrypted
+_reg(["telnet"], "cleartext.telnet", "cleartext", "high",
+     "Cleartext remote login (telnet)",
+     "Disable telnet; use SSH.")
+_reg(["ftp"], "cleartext.ftp", "cleartext", "medium",
+     "Cleartext file transfer (FTP)",
+     "Use SFTP/FTPS; disable anonymous access.")
+_reg(["http"], "cleartext.http", "cleartext", "low",
+     "Cleartext web service (HTTP)",
+     "Serve over HTTPS and redirect HTTP; enable HSTS.")
+_reg(["pop3"], "cleartext.pop3", "cleartext", "medium",
+     "Mail retrieval without TLS (POP3)", "Require POP3S/STARTTLS.")
+_reg(["imap"], "cleartext.imap", "cleartext", "medium",
+     "Mail retrieval without TLS (IMAP)", "Require IMAPS/STARTTLS.")
+_reg(["smtp"], "cleartext.smtp", "cleartext", "low",
+     "Mail transfer without implicit TLS (SMTP)", "Enforce STARTTLS.")
+
+# dangerous / backdoor-prone
+_reg(["exec", "login", "shell"], "dangerous.rservices", "dangerous", "high",
+     "Insecure Berkeley r-services (rexec/rlogin/rsh)",
+     "Disable r-services; use SSH with key auth.")
+_reg(["distccd", "distcc"], "dangerous.distcc", "dangerous", "critical",
+     "distcc daemon exposed (remote code execution risk)",
+     "Disable distccd or firewall it to trusted build hosts only.")
+_reg(["bindshell"], "dangerous.bindshell", "dangerous", "critical",
+     "Unauthenticated bind shell",
+     "Remove the listening shell; this is a backdoor/compromise indicator.")
+_reg(["x11"], "dangerous.x11", "dangerous", "medium",
+     "X11 service exposed", "Restrict X11 to localhost; use SSH X-forwarding.")
+_reg(["irc", "ircd"], "dangerous.irc", "dangerous", "medium",
+     "IRC service exposed", "Remove if unexpected; patch and restrict.")
+_reg(["java-rmi", "rmiregistry"], "dangerous.rmi", "dangerous", "high",
+     "Java RMI registry exposed (deserialization risk)",
+     "Firewall RMI; disable remote class loading.")
+_reg(["nfs", "nfs_acl"], "dangerous.nfs", "dangerous", "medium",
+     "NFS export service exposed", "Restrict exports and client ranges.")
+_reg(["rpcbind"], "dangerous.rpcbind", "dangerous", "low",
+     "RPC portmapper exposed", "Firewall port 111 to trusted hosts.")
+
+# exposed management / database surfaces
+_reg(["mysql"], "exposed.mysql", "exposed", "medium",
+     "Database service exposed (MySQL)", "Bind to localhost or firewall; require auth.")
+_reg(["postgresql"], "exposed.postgres", "exposed", "medium",
+     "Database service exposed (PostgreSQL)", "Bind to localhost or firewall; require auth.")
+_reg(["redis"], "exposed.redis", "exposed", "high",
+     "Database service exposed (Redis)", "Enable auth/TLS; never expose unauthenticated.")
+_reg(["mongodb", "mongod"], "exposed.mongodb", "exposed", "high",
+     "Database service exposed (MongoDB)", "Enable auth; bind to localhost or firewall.")
+_reg(["ms-sql-s", "mssql"], "exposed.mssql", "exposed", "medium",
+     "Database service exposed (MS SQL)", "Firewall; require auth.")
+_reg(["vnc"], "exposed.vnc", "exposed", "medium",
+     "Remote desktop exposed (VNC)", "Tunnel over SSH/VPN; require strong auth.")
+_reg(["ms-wbt-server", "rdp"], "exposed.rdp", "exposed", "medium",
+     "Remote desktop exposed (RDP)", "Restrict via VPN; enable NLA.")
+_reg(["netbios-ssn", "microsoft-ds", "smb"], "exposed.smb", "exposed", "medium",
+     "SMB/NetBIOS file sharing exposed", "Restrict to trusted networks; disable SMBv1.")
+
+# --- legacy / end-of-life version floors (product substring -> (major, minor)) ---
+# Below the floor is flagged as legacy/EOL. A small static list of well-known
+# floors — NOT a CVE feed; version is a hint (design §8).
+_VERSION_FLOORS: dict[str, tuple[int, int]] = {
+    # "apache httpd" only — a bare "apache" key would also catch "Apache Tomcat".
+    "apache httpd": (2, 4),
+    "openssh": (8, 0),
+    "samba": (4, 0),
+    "mysql": (5, 6),
+    "postgresql": (10, 0),
+    "vsftpd": (3, 0),
+    "proftpd": (1, 3),
+    # Not Tomcat/Coyote: nmap reports the Coyote engine version (e.g. "1.1"),
+    # not the Tomcat release, so a version-floor compare there misfires.
+    "isc bind": (9, 16), "bind": (9, 16),
+    "nginx": (1, 18),
+    "exim": (4, 94),
+}
+_LEGACY_RULE = ("legacy.eol", "legacy", "low")
+
+
+@dataclass
+class Finding:
+    id: str
+    rule_id: str
+    category: str
+    severity: str
+    title: str
+    remediation: str
+    signature: str
+    affected: list[dict] = field(default_factory=list)  # observation refs
+    verification: str = "not_verified"   # finding-level: incl. "partial"
+    verified_count: int = 0
+    references: list[str] = field(default_factory=list)  # e.g. CVE ids
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id, "rule_id": self.rule_id, "category": self.category,
+            "severity": self.severity, "title": self.title,
+            "remediation": self.remediation, "signature": self.signature,
+            "verification": self.verification,
+            "verified_count": self.verified_count,
+            "references": self.references,
+            "affected_count": len(self.affected), "affected": self.affected,
+        }
+
+
+# --- web rules (v0.4 Neon Mirage): applied when an observation has web data ---
+# path -> (rule_id, severity, title, remediation); signature is the path.
+_WEB_PATH_RULES: dict[str, tuple] = {
+    "/.git/HEAD": ("web.exposure.vcs", "high", "Version-control metadata exposed (.git)",
+                   "Block access to .git; keep it out of the web root."),
+    "/.svn/entries": ("web.exposure.vcs", "high", "Version-control metadata exposed (.svn)",
+                      "Block access to .svn."),
+    "/.env": ("web.exposure.secrets", "high", "Environment file exposed (.env)",
+              "Remove .env from the web root and rotate any secrets."),
+    "/server-status": ("web.exposure.status", "medium", "Apache server-status exposed",
+                       "Restrict mod_status to localhost."),
+    "/server-info": ("web.exposure.status", "medium", "Apache server-info exposed",
+                     "Restrict mod_info to localhost."),
+    "/phpinfo.php": ("web.exposure.phpinfo", "medium", "phpinfo() page exposed",
+                     "Remove phpinfo pages from production."),
+    "/phpMyAdmin/": ("web.exposure.adminapp", "medium", "phpMyAdmin interface exposed",
+                     "Restrict access and require strong auth."),
+    "/manager/html": ("web.exposure.adminapp", "high", "Tomcat Manager exposed",
+                      "Restrict the Manager app; remove default credentials."),
+    "/dvwa/": ("web.exposure.vulnapp", "medium",
+               "Intentionally-vulnerable app exposed (DVWA)", "Remove from any exposed host."),
+    "/mutillidae/": ("web.exposure.vulnapp", "medium",
+                     "Intentionally-vulnerable app exposed (Mutillidae)",
+                     "Remove from any exposed host."),
+    "/twiki/": ("web.exposure.app", "medium", "TWiki application exposed",
+                "Patch and restrict TWiki."),
+    "/dav/": ("web.exposure.webdav", "medium", "WebDAV path exposed",
+              "Disable WebDAV or require authentication."),
+    "/webdav/": ("web.exposure.webdav", "medium", "WebDAV path exposed",
+                 "Disable WebDAV or require authentication."),
+}
+_WEB_PATH_DEFAULT = ("web.exposure.path", "low", "Notable path accessible",
+                     "Review whether this path should be publicly reachable.")
+
+_WEBDAV_METHODS = {"PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK"}
+
+
+def _method_rule(method: str) -> tuple:
+    if method == "PUT":
+        return ("web.method.put", "high", "HTTP PUT method enabled (file upload risk)",
+                "Disable PUT unless explicitly required.", "PUT")
+    if method == "DELETE":
+        return ("web.method.delete", "high", "HTTP DELETE method enabled",
+                "Disable the DELETE method.", "DELETE")
+    if method in _WEBDAV_METHODS:
+        return ("web.method.webdav", "medium", "WebDAV methods enabled",
+                "Disable WebDAV if not required.", "webdav")
+    if method in ("TRACE", "TRACK"):
+        return ("web.method.trace", "low", "HTTP TRACE/TRACK enabled (cross-site tracing)",
+                "Disable TRACE/TRACK.", "trace")
+    if method == "CONNECT":
+        return ("web.method.connect", "medium", "HTTP CONNECT enabled (open-proxy risk)",
+                "Disable the CONNECT method.", "CONNECT")
+    return ()
+
+
+def _web_findings(obs: dict):
+    """Yield (rule_id, category, severity, title, fix, signature, detail) for web data."""
+    web = obs.get("web")
+    if not web or not web.get("reachable"):
+        return
+
+    # Missing security headers (one consolidated finding; headers in the detail).
+    missing = (web.get("security_headers") or {}).get("missing") or []
+    if missing:
+        yield ("web.headers.missing", "web", "low", "Missing security response headers",
+               "Set the standard security headers (CSP, X-Frame-Options, "
+               "X-Content-Type-Options, HSTS over TLS, etc.).",
+               "web.headers.missing", "missing: " + ", ".join(missing))
+
+    # Server / tech version disclosure.
+    discl = " ".join(x for x in (web.get("server"), web.get("powered_by")) if x)
+    if discl and re.search(r"\d", discl):
+        yield ("web.disclosure.version", "web", "low",
+               "Web server / technology version disclosed",
+               "Suppress version banners (ServerTokens Prod, remove X-Powered-By).",
+               "web.disclosure.version", discl[:120])
+
+    # Dangerous / WebDAV methods.
+    for method in (web.get("methods") or {}).get("dangerous") or []:
+        rule = _method_rule(method)
+        if rule:
+            rid, sev, title, fix, sig = rule
+            yield (rid, "web", sev, title, fix, sig, method)
+
+    # Interesting paths that exist.
+    for entry in web.get("paths") or []:
+        path, status = entry.get("path"), entry.get("status")
+        rid, sev, title, fix = _WEB_PATH_RULES.get(path, _WEB_PATH_DEFAULT)
+        note = f"HTTP {status}" + (" (protected)" if status in (401, 403) else "")
+        yield (rid, "web", sev, f"{title}" if path in _WEB_PATH_RULES
+               else f"{title}: {path}", fix, path, note)
+
+
+def _parse_major_minor(version: str | None) -> tuple[int, int] | None:
+    if not version:
+        return None
+    m = re.search(r"(\d+)\.(\d+)", version)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _legacy_hit(obs: dict) -> tuple | None:
+    product = (obs.get("product") or "").lower()
+    ver = _parse_major_minor(obs.get("version"))
+    if not product or not ver:
+        return None
+    for key, floor in _VERSION_FLOORS.items():
+        if key in product and ver < floor:
+            return key, floor
+    return None
+
+
+def _affected_ref(obs: dict, detail: str | None = None) -> dict:
+    ref = {
+        "asset": obs["asset"], "port": obs["port"], "protocol": obs["protocol"],
+        "service": obs["service"], "product": obs.get("product"),
+        "version": obs.get("version"), "verification": obs.get("verification"),
+        "observation_key": obs.get("key"), "source_execution": obs.get("source_execution"),
+    }
+    if detail:
+        ref["detail"] = detail
+    return ref
+
+
+# --- verification findings (v0.5): confirmed check/tool hits become findings ---
+# check_id -> (severity, remediation). Title comes from the stored check result.
+_CHECK_META: dict[str, tuple[str, str]] = {
+    "ftp_vsftpd_backdoor": ("critical", "Rebuild the host; a backdoored vsftpd "
+                            "indicates compromise."),
+    "irc_unrealircd_backdoor": ("critical", "Remove the trojaned UnrealIRCd; "
+                                "rebuild the host."),
+    "distcc_rce": ("critical", "Disable distccd or restrict it to trusted build hosts."),
+    "rmi_classloader": ("high", "Disable remote class loading on the RMI service; "
+                        "firewall it."),
+    "ftp_anonymous": ("medium", "Disable anonymous FTP access."),
+    "mysql_empty_password": ("critical", "Set a strong MySQL root password and "
+                             "restrict remote access."),
+    "nfs_exports": ("high", "Restrict NFS exports; never export / with no_root_squash."),
+    "smb_enum": ("low", "Restrict anonymous SMB access; confirm shares are intended."),
+    "redis_unauth": ("high", "Require authentication (requirepass / ACLs) and bind "
+                     "Redis to localhost or a trusted network; never expose it "
+                     "unauthenticated."),
+    "memcached_unauth": ("high", "Enable SASL auth and bind Memcached to localhost or "
+                         "a trusted network; an exposed instance leaks cached data and "
+                         "is a UDP amplification vector."),
+    "mongodb_unauth": ("high", "Enable authentication/authorization and bind MongoDB "
+                       "to a trusted network; never expose it unauthenticated."),
+    "ssh_enum": ("medium", "Disable the deprecated SSH KEX/host-key/cipher/MAC "
+                 "algorithms the server still offers (CBC, 3DES, group1-sha1, "
+                 "ssh-dss, arcfour, MD5/SHA1-96 MACs)."),
+    "smtp_user_enum": ("low", "Disable SMTP VRFY/EXPN."),
+    "rmi_registry": ("low", "Firewall the RMI registry; disable remote class loading."),
+    "x11_open": ("medium", "Restrict X11 access; disable TCP listening (-nolisten tcp)."),
+    "rservices_creds": ("high", "Disable the Berkeley r-services (rexec/rlogin/rsh); "
+                        "use SSH with key authentication."),
+    "postgres_default_creds": ("critical", "Set a strong PostgreSQL password and "
+                               "restrict remote access to trusted hosts."),
+    "vnc_weak_auth": ("critical", "Set a strong VNC password (or patch the server); "
+                      "require authentication and tunnel over SSH/VPN."),
+    "mysql_databases": ("high", "Set a strong MySQL root password and restrict "
+                        "network access; review the exposed databases for sensitive data."),
+    "pgsql_databases": ("high", "Set a strong PostgreSQL password and restrict network "
+                        "access; review the exposed databases for sensitive data."),
+    "smb_spider": ("high", "Restrict anonymous/guest access to SMB shares; require "
+                   "authentication and apply least-privilege share permissions."),
+    "snmp_community": ("medium", "Restrict SNMP (firewall 161/udp), change default "
+                       "community strings, and prefer SNMPv3 with authentication."),
+    "tls_config": ("medium", "Disable weak TLS protocols/ciphers; fix the certificate."),
+    "nuclei": ("medium", "Review and remediate each reported issue."),
+    "content_discovery": ("medium", "Remove exposed files/paths from the web root "
+                          "or require authentication."),
+    "enum4linux": ("medium", "Restrict anonymous/null SMB sessions; limit share and "
+                   "user enumeration to authenticated clients."),
+    "dns_recon": ("low", "Hide the BIND version (version.bind) and restrict zone "
+                  "transfers to authorised secondaries only."),
+    "sqlmap": ("critical", "Use parameterised queries; the endpoint is injectable."),
+    "sslscan": ("medium", "Disable weak TLS protocols/ciphers; fix certificate issues."),
+}
+_CHECK_DEFAULT = ("medium", "Review and remediate.")
+
+
+def _check_findings(obs: dict):
+    """Yield a finding tuple per confirmed check — latest entry per check_id, so
+    re-running `icepick check` (which appends to obs["checks"]) doesn't double-count."""
+    latest: dict[str, dict] = {}
+    for c in obs.get("checks", []):
+        if c.get("verdict") == "confirmed":
+            latest[c.get("check_id", "")] = c
+    for cid, c in latest.items():
+        sev, fix = _CHECK_META.get(cid, _CHECK_DEFAULT)
+        title = f"Verified: {c.get('title', cid)}"
+        yield (f"check.{cid}", "verified", sev, title, fix, cid,
+               (c.get("output") or "")[:300])
+
+
+def _exploit_lead(obs: dict):
+    """Yield an exploit-availability lead from a recorded searchsploit result.
+
+    A lead on the *suspected* version — the finding inherits the observation's
+    verification (so it rolls up as suspected, never 'confirmed'), and never
+    claims the host is vulnerable, only that a public exploit exists for the line.
+    """
+    latest = None
+    for c in obs.get("checks", []):
+        if c.get("check_id") == "exploit_research" and c.get("detail"):
+            latest = c                                   # keep the most recent
+    if not latest:
+        return
+    sig = f"{obs.get('product') or ''} {obs.get('version') or ''}".strip()
+    titles = latest["detail"]
+    detail = f"{len(titles)} public exploit(s): " + "; ".join(titles[:4])
+    if len(titles) > 4:
+        detail += f" (+{len(titles) - 4} more)"
+    # Confidence that *this host* runs the version is carried by the finding's
+    # verification (rolled up from the observation), so the title states only the
+    # certain fact: a public exploit exists for the version line.
+    yield ("exploit.available", "exploit", "high",
+           f"Public exploit available for {sig}",
+           "Confirm the running version, then prioritise patching — a public "
+           "exploit sharply lowers the effort to compromise.",
+           sig, detail, latest.get("refs") or [])
+
+
+def _cve_findings(obs: dict):
+    """Yield (rule_id, category, severity, title, fix, signature, detail, refs) for
+    each product+version in the observation that matches the NVD catalog. A match
+    is a version hint, not a confirmation (design §8) — the finding inherits the
+    observation's suspected/not_verified status."""
+    for rep in cve.observation_cves(obs):
+        yield ("cve.version", "cve", rep["severity"], rep["title"],
+               rep["recommendation"], rep["signature"], rep["detail"],
+               rep["references"])
+
+
+def build_findings(observations: list[dict]) -> list[Finding]:
+    """Correlate open observations into consolidated findings (design §4.3)."""
+    groups: dict[tuple[str, str], Finding] = {}
+
+    def _add(rule_id, category, severity, title, fix, signature, obs, detail=None,
+             refs=None):
+        key = (rule_id, signature)
+        f = groups.get(key)
+        if f is None:
+            fid = rule_id if signature == rule_id else f"{rule_id}:{_slug(signature)}"
+            f = Finding(id=fid, rule_id=rule_id, category=category,
+                        severity=severity, title=title, remediation=fix,
+                        signature=signature, references=list(refs or []))
+            groups[key] = f
+        f.affected.append(_affected_ref(obs, detail))
+
+    for obs in observations:
+        if obs.get("state") != "open":
+            continue
+        rule = _SERVICE_RULES.get((obs.get("service") or "").lower())
+        if rule:
+            rid, cat, sev, title, fix = rule
+            # One rule = one issue: group its services and hosts together.
+            _add(rid, cat, sev, title, fix, signature=rid, obs=obs)
+        legacy = _legacy_hit(obs)
+        if legacy:
+            key, floor = legacy
+            product = obs.get("product") or key
+            sig = f"{product} {obs.get('version')}"
+            rid, cat, sev = _LEGACY_RULE
+            _add(rid, cat, sev,
+                 f"Legacy/end-of-life software: {product} {obs.get('version')}",
+                 f"Upgrade {product} to a supported release "
+                 f"(>= {floor[0]}.{floor[1]}).",
+                 signature=sig, obs=obs)
+        for rid, cat, sev, title, fix, sig, detail in _web_findings(obs):
+            _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail)
+        for rid, cat, sev, title, fix, sig, detail in _check_findings(obs):
+            _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail)
+        for rid, cat, sev, title, fix, sig, detail, refs in _cve_findings(obs):
+            _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail,
+                 refs=refs)
+        for rid, cat, sev, title, fix, sig, detail, refs in _exploit_lead(obs):
+            _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail,
+                 refs=refs)
+
+    for f in groups.values():
+        f.verified_count = sum(1 for a in f.affected
+                               if a.get("verification") == "confirmed")
+        f.verification = _rollup_verification(f.affected, f.verified_count)
+    return sorted(groups.values(),
+                  key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), f.title))
+
+
+def _rollup_verification(affected: list[dict], verified_count: int) -> str:
+    """Honest finding-level status across affected observations.
+
+    ``confirmed`` only if every affected asset is confirmed; ``partial`` if some
+    (but not all) are — never claim a whole finding confirmed off one host.
+    Otherwise fall back to the strongest non-confirmed signal present.
+    """
+    total = len(affected)
+    if total and verified_count == total:
+        return "confirmed"
+    if verified_count:
+        return "partial"
+    present = {a.get("verification") or "not_verified" for a in affected}
+    for state in ("inconclusive", "suspected", "not_verified"):
+        if state in present:
+            return state
+    return "not_verified"
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "x"

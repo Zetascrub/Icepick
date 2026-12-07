@@ -1,0 +1,560 @@
+"""Command-line entry points (design §5).
+
+    icepick                      interactive assessment wizard
+    icepick scan --config a.yaml scripted run from a config file
+    icepick scan --scope scope.txt --name lab   scripted run from flags
+    icepick doctor               report tool availability
+    icepick import nvd [kw...]   (re)build the offline NVD CVE catalog
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+
+from rich.console import Console
+from rich.prompt import Confirm, Prompt
+
+from icepick import __codename__, __version__, tools
+from icepick.config import PROFILES, AssessmentConfig, ConfigError, Limits, Scope, _parse_port_spec
+from icepick.dashboard import Dashboard
+from icepick.engine import (
+    EngineError,
+    check_dependencies,
+    load_view,
+    run_assessment,
+    run_checks,
+    run_deep,
+    run_recheck,
+    run_verify,
+    run_web_recon,
+)
+from icepick.scope import ScopeError, read_scope_file
+
+console = Console()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "scan":
+        return _cmd_scan(args)
+    if args.command == "enumerate":
+        return _cmd_scan(args, enumerate_all=True)
+    if args.command == "doctor":
+        return _cmd_doctor()
+    if args.command == "recheck":
+        return _cmd_recheck(args)
+    if args.command == "verify":
+        return _cmd_verify(args)
+    if args.command == "show":
+        return _cmd_show(args)
+    if args.command == "findings":
+        return _cmd_findings(args)
+    if args.command == "web":
+        return _cmd_web(args)
+    if args.command == "check":
+        return _cmd_check(args)
+    if args.command == "import":
+        return _cmd_import(args)
+    return _cmd_wizard()
+
+
+def _add_scan_args(s: argparse.ArgumentParser) -> None:
+    """Target/port/output args shared by `scan` and `enumerate`."""
+    s.add_argument("--config", help="assessment config YAML")
+    s.add_argument("--scope", help="scope file (one target per line)")
+    s.add_argument("--target", action="append", default=[], help="target (repeatable)")
+    s.add_argument("--exclude", action="append", default=[], help="exclusion (repeatable)")
+    s.add_argument("--name", help="assessment name")
+    s.add_argument("--profile", default=None, choices=sorted(PROFILES))
+    s.add_argument("--ports", default=None,
+                   help="port spec, 'top-100', or 'all' (full 1-65535 sweep)")
+    s.add_argument("--udp", action="store_true",
+                   help="also sweep common UDP ports (needs root for nmap -sU)")
+    s.add_argument("--output", default=None, help="output directory")
+    s.add_argument("--host-timeout", type=int, default=None, help="per-host seconds")
+    s.add_argument("--quiet", action="store_true", help="plain output, no live dashboard")
+    s.add_argument("--web", action="store_true",
+                   help="run web recon on discovered HTTP services after the scan")
+    s.add_argument("--deep", action="store_true",
+                   help="after the scan auto-run web recon and service checks "
+                        "(safe tier); implied by `enumerate`")
+    s.add_argument("--confirm", action="store_true",
+                   help="also run active checks that trigger backdoors/exploits to "
+                        "confirm (lab targets only)")
+    s.add_argument("--gentle", action="store_true",
+                   help="throttle web tools against fragile targets")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="icepick",
+                                description=f"IcePick v{__version__} ({__codename__})")
+    p.add_argument("--version", action="version",
+                   version=f"icepick {__version__} ({__codename__})")
+    sub = p.add_subparsers(dest="command")
+
+    _add_scan_args(sub.add_parser("scan", help="scan only (add --deep to enumerate)"))
+    _add_scan_args(sub.add_parser(
+        "enumerate", help="aim-and-enumerate: scan, then auto-launch per-service "
+        "deep enumeration (web recon + service checks)"))
+
+    sub.add_parser("doctor", help="report external tool availability")
+
+    r = sub.add_parser("recheck", help="re-run a saved assessment and diff it")
+    r.add_argument("assessment", help="assessment id or directory")
+    r.add_argument("--runs-dir", default="runs", help="where assessments live")
+    r.add_argument("--target", action="append", default=[],
+                   help="limit recheck to this target (repeatable, must be in scope)")
+    r.add_argument("--ports", default=None, help="limit recheck to these ports")
+    r.add_argument("--verify", action="store_true",
+                   help="auto-verify results after the recheck")
+    r.add_argument("--quiet", action="store_true")
+
+    v = sub.add_parser("verify", help="verify observations (auto-probe or set status)")
+    v.add_argument("assessment", help="assessment id or directory")
+    v.add_argument("--runs-dir", default="runs")
+    v.add_argument("--target", action="append", default=[], help="limit to target")
+    v.add_argument("--ports", default=None, help="limit to these ports")
+    v.add_argument("--set", dest="set_status", default=None,
+                   help="operator override: set status "
+                        "(not_verified|suspected|confirmed|inconclusive)")
+    v.add_argument("--note", default=None, help="note to record with --set")
+    v.add_argument("--quiet", action="store_true")
+
+    sh = sub.add_parser("show", help="show current state of a saved assessment")
+    sh.add_argument("assessment", help="assessment id or directory")
+    sh.add_argument("--runs-dir", default="runs")
+
+    fi = sub.add_parser("findings", help="list consolidated findings for an assessment")
+    fi.add_argument("assessment", help="assessment id or directory")
+    fi.add_argument("--runs-dir", default="runs")
+
+    w = sub.add_parser("web", help="probe discovered web services (HTTP recon)")
+    w.add_argument("assessment", help="assessment id or directory")
+    w.add_argument("--runs-dir", default="runs")
+    w.add_argument("--target", action="append", default=[], help="limit to target")
+    w.add_argument("--ports", default=None, help="limit to these ports")
+    w.add_argument("--timeout", type=float, default=5.0, help="per-request seconds")
+    w.add_argument("--quiet", action="store_true")
+
+    ck = sub.add_parser("check", help="NSE-backed verification of discovered services")
+    ck.add_argument("assessment", help="assessment id or directory")
+    ck.add_argument("--runs-dir", default="runs")
+    ck.add_argument("--confirm", action="store_true",
+                    help="enable active checks that trigger a backdoor/exploit to "
+                         "confirm (lab targets only)")
+    ck.add_argument("--gentle", action="store_true",
+                    help="throttle web tools (fewer threads, lower rate) so a scan "
+                         "won't knock over a fragile app")
+    ck.add_argument("--target", action="append", default=[], help="limit to target")
+    ck.add_argument("--ports", default=None, help="limit to these ports")
+    ck.add_argument("--timeout", type=float, default=120, help="per-check seconds")
+    ck.add_argument("--quiet", action="store_true")
+
+    im = sub.add_parser("import", help="(re)build an offline catalog from a public feed")
+    im.add_argument("catalog", choices=["nvd"], help="which catalog to build")
+    im.add_argument("keywords", nargs="*",
+                    help="products to fetch (default: a built-in common-service set)")
+    im.add_argument("--api-key", default=None,
+                    help="NVD API key (far higher rate limit; strongly recommended)")
+    im.add_argument("--max", type=int, default=None,
+                    help="cap entries fetched per keyword (for a quick refresh)")
+    im.add_argument("--db", default=None, help="catalog db path (default: bundled)")
+    im.add_argument("--append", action="store_true",
+                    help="add to the existing catalog instead of rebuilding it")
+    return p
+
+
+def _config_from_args(args) -> AssessmentConfig:
+    if args.config:
+        cfg = AssessmentConfig.from_yaml(args.config)
+    else:
+        targets = list(args.target)
+        if args.scope:
+            targets += read_scope_file(args.scope)
+        if not targets:
+            raise ConfigError("Provide --config, --scope or at least one --target")
+        cfg = AssessmentConfig(
+            name=args.name or "assessment",
+            scope=Scope(targets=targets, exclusions=list(args.exclude)),
+        )
+    # Flag overrides (apply on top of a loaded config too).
+    if args.name:
+        cfg.name = args.name
+    if args.profile:
+        cfg.profile = args.profile
+    if args.ports:
+        cfg.ports = args.ports
+    if getattr(args, "udp", False):
+        cfg.udp = True
+    if args.output:
+        cfg.output_dir = args.output
+    if args.host_timeout:
+        cfg.limits = Limits(host_timeout=args.host_timeout,
+                            max_targets=cfg.limits.max_targets)
+    if args.scope and args.config:
+        cfg.scope.targets += read_scope_file(args.scope)
+    if args.exclude and args.config:
+        cfg.scope.exclusions += list(args.exclude)
+    return cfg
+
+
+def _cmd_scan(args, enumerate_all: bool = False) -> int:
+    try:
+        cfg = _config_from_args(args)
+    except (ConfigError, ScopeError) as exc:
+        console.print(f"[red]Config error:[/red] {exc}")
+        return 2
+    return _run(cfg, quiet=args.quiet, web=args.web, deep=args.deep or enumerate_all,
+                confirm=args.confirm, gentle=args.gentle)
+
+
+def _cmd_doctor() -> int:
+    console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} ({__codename__})")
+    probe = AssessmentConfig(name="_doctor", scope=Scope(targets=["127.0.0.1"]))
+    for dep in check_dependencies(probe):
+        if dep.present:
+            console.print(f"  [green]OK[/green]   {dep.name} v{dep.version}")
+        else:
+            console.print(f"  [red]MISS[/red] {dep.name} — {dep.hint or 'not found'}")
+    # Deep-enumeration tools are invoked directly (not as capability modules),
+    # so check_dependencies can't see them; report them so an operator knows
+    # what `enumerate`/`check` will actually be able to run. Each is optional —
+    # a missing one only skips its own check.
+    extra = {a.tool: a.available() for a in tools.ADAPTERS if a.tool != "icepick"}
+    extra["searchsploit"] = tools.searchsploit_available()
+    extra["smbclient"] = tools.smb_spider_available()
+    console.print("[dim]deep enumeration (enumerate / check):[/dim]")
+    for name in sorted(extra):
+        if extra[name]:
+            console.print(f"  [green]OK[/green]   {name}")
+        else:
+            console.print(f"  [yellow]opt[/yellow]  {name} — not found (that check is skipped)")
+    return 0
+
+
+def _cmd_wizard() -> int:
+    console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} — {__codename__}")
+    console.print("[dim]Interactive assessment setup. Ctrl-C to abort.[/dim]\n")
+    try:
+        name = Prompt.ask("Assessment name", default="lab-assessment")
+        scope_file = Prompt.ask("Scope file (blank to type targets)", default="")
+        targets: list[str] = []
+        if scope_file:
+            targets = read_scope_file(scope_file)
+        else:
+            raw = Prompt.ask("Targets (comma or space separated)")
+            targets = [t for t in raw.replace(",", " ").split() if t]
+        profile = Prompt.ask("Profile", choices=sorted(PROFILES), default="safe")
+        ports = Prompt.ask("Ports", default="top-100")
+        cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
+                               profile=profile, ports=ports)
+        cfg.validate()
+    except (ConfigError, ScopeError) as exc:
+        console.print(f"[red]Config error:[/red] {exc}")
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 130
+
+    console.print(f"\n[bold]Review[/bold]: {len(cfg.resolved_targets())} target(s), "
+                  f"profile [cyan]{cfg.profile}[/cyan], ports {cfg.ports}")
+    if not Confirm.ask("Run this assessment?", default=True):
+        console.print("[yellow]Cancelled.[/yellow]")
+        return 0
+    return _run(cfg, quiet=False)
+
+
+def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
+         confirm: bool = False, gentle: bool = False) -> int:
+    try:
+        cfg.validate()
+    except (ConfigError, ScopeError) as exc:
+        console.print(f"[red]Config error:[/red] {exc}")
+        return 2
+
+    cancel = threading.Event()
+    dash = Dashboard(quiet=quiet, console=console)
+    box: dict = {}
+
+    def worker() -> None:
+        try:
+            box["assessment"] = run_assessment(cfg, emit=dash.handle, cancel=cancel)
+        except EngineError as exc:
+            box["error"] = exc
+
+    with dash:
+        t = threading.Thread(target=worker)
+        t.start()
+        try:
+            while t.is_alive():
+                t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            console.print("\n[yellow]Cancelling… (Ctrl-C)[/yellow]")
+            cancel.set()
+            t.join()
+
+    if "error" in box:
+        console.print(f"[red]Error:[/red] {box['error']}")
+        return 1
+    assessment = box.get("assessment")
+    if assessment is None:
+        console.print("[yellow]No assessment produced (cancelled).[/yellow]")
+        return 130
+    dash.final_summary(assessment)
+    ok = assessment.status in ("completed", "partial")
+    if (web or deep) and ok:
+        run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
+                 confirm=confirm, gentle=gentle,
+                 emit=(lambda ev: None) if quiet else _deep_emit)
+    line = _findings_summary_line(load_view(assessment.output_dir).get("findings", []))
+    if line:
+        console.print(line)
+        console.print("[dim]Run `icepick findings <id>` for detail.[/dim]")
+    return 0 if assessment.status in ("completed", "partial") else 1
+
+
+def _cmd_recheck(args) -> int:
+    ports = _parse_port_spec(args.ports) if args.ports else None
+    cancel = threading.Event()
+    dash = Dashboard(quiet=args.quiet, console=console)
+    box: dict = {}
+
+    def worker() -> None:
+        try:
+            box["view"] = run_recheck(
+                args.assessment, runs_dir=args.runs_dir,
+                targets=list(args.target) or None, ports=ports,
+                do_verify=args.verify, emit=dash.handle, cancel=cancel)
+        except (EngineError, ConfigError, ScopeError, FileNotFoundError) as exc:
+            box["error"] = exc
+
+    with dash:
+        t = threading.Thread(target=worker)
+        t.start()
+        try:
+            while t.is_alive():
+                t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            cancel.set()
+            t.join()
+    if "error" in box:
+        console.print(f"[red]Error:[/red] {box['error']}")
+        return 1
+    _render_show(box["view"])
+    return 0
+
+
+def _cmd_verify(args) -> int:
+    ports = _parse_port_spec(args.ports) if args.ports else None
+    try:
+        view = run_verify(args.assessment, runs_dir=args.runs_dir,
+                          targets=list(args.target) or None, ports=ports,
+                          set_status=args.set_status, note=args.note,
+                          emit=(lambda ev: None) if args.quiet else _plain_emit)
+    except (EngineError, ConfigError, ScopeError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    _render_show(view)
+    return 0
+
+
+def _cmd_show(args) -> int:
+    try:
+        view = load_view(args.assessment, runs_dir=args.runs_dir)
+    except (EngineError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    _render_show(view)
+    return 0
+
+
+def _cmd_findings(args) -> int:
+    try:
+        view = load_view(args.assessment, runs_dir=args.runs_dir)
+    except (EngineError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    _render_findings(view)
+    return 0
+
+
+def _cmd_import(args) -> int:
+    from icepick import cve
+
+    keywords = args.keywords or cve.DEFAULT_KEYWORDS
+    dest = cve._resolve(args.db)
+    console.print(f"[cyan]Building NVD catalog[/cyan] ({len(keywords)} keyword(s)) -> {dest}")
+    if not args.api_key:
+        console.print("[dim]No --api-key: NVD throttles anonymous clients to ~5 req/30s; "
+                      "this will be slow. Get a free key at nvd.nist.gov.[/dim]")
+    total, first = 0, True
+    try:
+        for kw in keywords:
+            entries = cve.fetch_nvd(kw, api_key=args.api_key, max_results=args.max)
+            n = cve.build(entries, db_path=args.db, replace=(first and not args.append))
+            first = False
+            total += n
+            console.print(f"  {kw}: +{n} signatures")
+    except ImportError:
+        console.print("[red]httpx is required for `import`:[/red] pip install httpx")
+        return 1
+    except Exception as exc:  # network / API errors — report, don't traceback
+        console.print(f"[red]NVD fetch failed:[/red] {exc}")
+        return 1
+    console.print(f"[green]Done:[/green] {total} signatures in {dest}")
+    return 0
+
+
+def _plain_emit(ev: dict) -> None:
+    if ev.get("type") == "verify":
+        console.print(f"[dim]verify[/dim] {ev['asset']}:{ev['port']} -> {ev['status']}")
+
+
+def _check_emit(ev: dict) -> None:
+    t = ev.get("type")
+    if t == "check":
+        tier = "active" if ev.get("active") else "safe"
+        console.print(f"[dim]check[/dim] {ev['asset']}:{ev['port']} {ev['check']} "
+                      f"[{tier}] -> {ev['verdict']}")
+    elif t == "warn":
+        console.print(f"[yellow]![/yellow] {ev['message']}")
+
+
+def _web_emit(ev: dict) -> None:
+    if ev.get("type") == "web":
+        state = f"HTTP {ev['status']}" if ev.get("reachable") else "unreachable"
+        console.print(f"[dim]web[/dim] {ev['asset']}:{ev['port']} {state} "
+                      f"({ev.get('findings', 0)} notable)")
+
+
+def _deep_emit(ev: dict) -> None:
+    """Route the engine's deep-enumeration events to the staged CLI printers."""
+    t = ev.get("type")
+    if t == "web":
+        _web_emit(ev)
+    elif t == "phase":
+        console.print(f"[cyan]»[/cyan] {ev.get('phase', '')}…")
+    elif t in ("check", "warn"):
+        _check_emit(ev)
+
+
+def _cmd_web(args) -> int:
+    ports = _parse_port_spec(args.ports) if args.ports else None
+    try:
+        view = run_web_recon(args.assessment, runs_dir=args.runs_dir,
+                             targets=list(args.target) or None, ports=ports,
+                             timeout=args.timeout,
+                             emit=(lambda ev: None) if args.quiet else _web_emit)
+    except (EngineError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    _render_findings(view)
+    return 0
+
+
+def _check_emit(ev: dict) -> None:
+    if ev.get("type") == "warn":
+        console.print(f"[yellow]![/yellow] {ev['message']}")
+    elif ev.get("type") == "check":
+        v = ev["verdict"]
+        style = _VERIF_STYLE.get(v, "white")
+        tag = " [red](active)[/red]" if ev.get("active") else ""
+        console.print(f"[dim]check[/dim] {ev['asset']}:{ev['port']} {ev['check']} "
+                      f"-> [{style}]{v}[/]{tag}")
+
+
+def _cmd_check(args) -> int:
+    ports = _parse_port_spec(args.ports) if args.ports else None
+    if args.confirm:
+        console.print("[yellow]--confirm: active checks may trigger "
+                      "backdoors/exploits. Lab targets only.[/yellow]")
+    try:
+        view = run_checks(args.assessment, runs_dir=args.runs_dir,
+                          confirm=args.confirm, targets=list(args.target) or None,
+                          ports=ports, timeout=args.timeout, gentle=args.gentle,
+                          emit=(lambda ev: None) if args.quiet else _check_emit)
+    except (EngineError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    _render_show(view)
+    return 0
+
+
+_VERIF_STYLE = {"confirmed": "green", "inconclusive": "yellow",
+                "not_verified": "dim", "suspected": "cyan"}
+_SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow",
+              "low": "cyan", "informational": "dim"}
+
+
+def _findings_summary_line(findings: list[dict]) -> str:
+    if not findings:
+        return ""
+    counts: dict[str, int] = {}
+    for f in findings:
+        counts[f["severity"]] = counts.get(f["severity"], 0) + 1
+    parts = [f"[{_SEV_STYLE.get(s, 'white')}]{counts[s]} {s}[/]"
+             for s in ("critical", "high", "medium", "low", "informational")
+             if counts.get(s)]
+    return f"[bold]Findings:[/bold] {'  '.join(parts)}  ({len(findings)} total)"
+
+
+def _render_findings(view: dict) -> None:
+    findings = view.get("findings", [])
+    console.print(f"[bold cyan]{view['name']}[/bold cyan] "
+                  f"[dim]{view['assessment_id']}[/dim]  ·  "
+                  f"{len(findings)} finding(s)")
+    if not findings:
+        console.print("[dim]No rule-based findings.[/dim]")
+        return
+    for f in findings:
+        sev = f["severity"]
+        style = _SEV_STYLE.get(sev, "white")
+        console.print(f"\n[{style}][{sev.upper()}][/] [bold]{f['title']}[/bold] "
+                      f"[dim]({f['category']} · {f['rule_id']} · "
+                      f"{f['verification']} · {f['affected_count']} asset(s))[/dim]")
+        for a in f["affected"]:
+            pv = " ".join(x for x in (a.get("product"), a.get("version")) if x)
+            det = f" [dim]— {a['detail']}[/dim]" if a.get("detail") else ""
+            console.print(f"    {a['asset']}:{a['port']}/{a['protocol']} "
+                          f"[green]{a['service']}[/green]"
+                          f"{' [dim]' + pv + '[/dim]' if pv else ''}{det}")
+        console.print(f"    [dim]→ {f['remediation']}[/dim]")
+
+
+def _render_show(view: dict) -> None:
+    from rich.table import Table
+
+    console.print(f"[bold cyan]{view['name']}[/bold cyan] "
+                  f"[dim]{view['assessment_id']}[/dim]  ·  status {view['status']}  ·  "
+                  f"{len(view.get('runs', []))} run(s)")
+    diff = view.get("latest_diff")
+    if diff and (diff.get("added") or diff.get("removed") or diff.get("changed")):
+        console.print(f"[bold]Last change:[/bold] "
+                      f"+{len(diff['added'])} new  -{len(diff['removed'])} gone  "
+                      f"~{len(diff['changed'])} changed")
+    table = Table(border_style="cyan")
+    table.add_column("Host", style="cyan")
+    table.add_column("Port")
+    table.add_column("Service", style="green")
+    table.add_column("Product / version", style="dim")
+    table.add_column("Verification")
+    for asset in view.get("assets", []):
+        for s in asset["services"]:
+            pv = " ".join(x for x in (s.get("product"), s.get("version")) if x)
+            vstate = s.get("verification", "not_verified")
+            table.add_row(asset["address"], f"{s['port']}/{s['protocol']}",
+                          s["name"], pv,
+                          f"[{_VERIF_STYLE.get(vstate, 'white')}]{vstate}[/]")
+    if view.get("assets"):
+        console.print(table)
+    else:
+        console.print("[dim]No open services.[/dim]")
+    line = _findings_summary_line(view.get("findings", []))
+    if line:
+        console.print(line)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

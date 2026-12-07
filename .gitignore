@@ -1,0 +1,28 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Local assessment data, plugin catalogs, and credentials
+runs/
+data/
+# Ad-hoc scan output dirs at the repo root (default runs already go under runs/)
+/[0-9][0-9][0-9][0-9]/
+scope.txt
+*-scope.txt
+*.db
+*.db-shm
+*.db-wal
+# ...but ship the redistributable NVD catalog (public-domain; NOT nessus_catalog.db).
+!data/
+data/*
+!data/nvd_catalog.db
+.env
+.env.*
+!.env.example

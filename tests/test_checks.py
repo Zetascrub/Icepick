@@ -1,0 +1,196 @@
+"""v0.5 Live Wire: NSE-backed verification checks and engine wiring."""
+import pytest
+
+from icepick import checks, engine
+from icepick.config import AssessmentConfig, Scope
+from icepick.contract import Dependency, ModuleContext, ModuleResult
+from icepick.engine import run_assessment, run_checks
+from icepick.model import Asset, Execution, ScanResult, Service
+
+SAMPLE_XML = """<?xml version="1.0"?><nmaprun>
+<host><ports>
+<port protocol="tcp" portid="21">
+<script id="ftp-vsftpd-backdoor" output="VULNERABLE: vsftpd 2.3.4 backdoor"/>
+</port></ports></host></nmaprun>"""
+
+
+# ---- pure logic ------------------------------------------------------------
+
+def test_select_checks_gates_active_behind_confirm():
+    safe = checks.select_checks("ftp", 21, confirm=False)
+    assert [c.id for c in safe] == ["ftp_anonymous"]    # backdoor is active-only
+    active = checks.select_checks("ftp", 21, confirm=True)
+    assert {c.id for c in active} == {"ftp_vsftpd_backdoor", "ftp_anonymous"}
+    # smb enum is safe -> available without confirm
+    assert any(c.id == "smb_enum" for c in checks.select_checks("netbios-ssn", 445, False))
+
+
+@pytest.mark.parametrize("service,check_id", [
+    ("exec", "rservices_creds"), ("login", "rservices_creds"),
+    ("shell", "rservices_creds"), ("postgresql", "postgres_default_creds"),
+    ("vnc", "vnc_weak_auth"),
+])
+def test_new_active_checks_are_confirm_gated(service, check_id):
+    assert checks.select_checks(service, 0, confirm=False) == []
+    assert check_id in {c.id for c in checks.select_checks(service, 0, confirm=True)}
+
+
+def test_new_checks_decide_on_representative_output():
+    by_id = {c.id: c for c in checks.CHECKS}
+    rsvc = by_id["rservices_creds"]
+    assert checks.decide(rsvc, {"rsh-brute": "Valid credentials\n  root:toor"}) == "confirmed"
+    # Brute scripts print "No valid accounts found" on failure — must NOT confirm.
+    assert checks.decide(rsvc, {"rsh-brute": "No valid accounts found"}) == "inconclusive"
+    vnc = by_id["vnc_weak_auth"]
+    assert checks.decide(vnc, {"x": "VULNERABLE: RealVNC auth bypass"}) == "confirmed"
+    assert checks.decide(vnc, {"x": "Valid credentials\n  :password"}) == "confirmed"
+
+
+def test_udp_check_uses_udp_scan():
+    snmp = next(c for c in checks.CHECKS if c.id == "snmp_community")
+    assert snmp.udp and "snmp" in snmp.services
+    argv = checks.build_argv("h", 161, snmp)
+    assert "-sU" in argv and "-sT" not in argv
+    # a TCP check still uses -sT
+    tcp = next(c for c in checks.CHECKS if c.id == "smb_enum")
+    assert "-sT" in checks.build_argv("h", 445, tcp)
+
+
+def test_snmp_check_is_safe_tier_and_confirms_on_community():
+    # SNMP community enumeration is low-impact recon -> runs without --confirm.
+    assert "snmp_community" in {c.id for c in checks.select_checks("snmp", 161, False)}
+    snmp = next(c for c in checks.CHECKS if c.id == "snmp_community")
+    assert checks.decide(snmp, {"snmp-brute": "public - Valid credentials"}) == "confirmed"
+    assert checks.decide(snmp, {"snmp-brute": "No valid community strings"}) == "inconclusive"
+
+
+def test_brute_check_seeds_credentials():
+    chk = next(c for c in checks.CHECKS if c.id == "postgres_default_creds")
+    argv = checks.build_argv("h", 5432, chk)
+    assert "--script-args" in argv
+    args = argv[argv.index("--script-args") + 1]
+    assert "userdb=" in args and "passdb=" in args and "brute.firstonly=true" in args
+
+
+def test_parse_script_output_reads_port_scripts():
+    out = checks.parse_script_output(SAMPLE_XML, 21)
+    assert "ftp-vsftpd-backdoor" in out
+    assert "VULNERABLE" in out["ftp-vsftpd-backdoor"]
+    assert checks.parse_script_output(SAMPLE_XML, 22) == {}   # wrong port
+
+
+def test_decide_marker_confirms_else_inconclusive():
+    chk = checks.CHECKS[0]  # ftp, markers=("vulnerable",)
+    assert checks.decide(chk, {"x": "VULNERABLE: backdoor"}) == "confirmed"
+    assert checks.decide(chk, {"x": "not vulnerable"}) == "inconclusive"
+    assert checks.decide(chk, {}) == "inconclusive"
+    evidence_only = checks.CHECKS[-1]  # tls_config, no markers
+    assert checks.decide(evidence_only, {"x": "TLSv1.2 ciphers"}) == "inconclusive"
+
+
+# ---- engine wiring ---------------------------------------------------------
+
+class _Stub:
+    """Discovers one ftp service (the active ftp check will target it)."""
+
+    def dependencies(self):
+        return [Dependency("nmap", present=True, version="7.94")]
+
+    def run(self, ctx: ModuleContext) -> ModuleResult:
+        result = ScanResult(assets=[Asset(address="127.0.0.1", services=[
+            Service(port=21, protocol="tcp", name="ftp",
+                    product="vsftpd", version="2.3.4")])])
+        ex = Execution(id=f"nmap_service_enum-{ctx.run_id}", module="nmap_service_enum",
+                       tool="nmap", tool_version="7.94", argv=["nmap", "stub"],
+                       started_at="t0", ended_at="t1", exit_code=0, status="completed")
+        return ModuleResult(result=result, executions=[ex], status="completed")
+
+
+@pytest.fixture
+def ftp_assessment(tmp_path, monkeypatch):
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", _Stub)
+    cfg = AssessmentConfig(name="lab", scope=Scope(targets=["127.0.0.1"]),
+                           ports="21", output_dir=str(tmp_path))
+    return run_assessment(cfg)
+
+
+def test_run_checks_requires_confirm_for_active_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(checks, "nmap_present", lambda: True)
+
+    class _Distcc:  # distccd has only an active check and no tool adapters
+        def dependencies(self):
+            return [Dependency("nmap", present=True, version="7.94")]
+
+        def run(self, ctx):
+            result = ScanResult(assets=[Asset(address="127.0.0.1", services=[
+                Service(port=3632, protocol="tcp", name="distccd")])])
+            ex = Execution(id=f"nmap_service_enum-{ctx.run_id}", module="nmap_service_enum",
+                           tool="nmap", tool_version="7.94", argv=["nmap", "stub"],
+                           started_at="t0", ended_at="t1", exit_code=0, status="completed")
+            return ModuleResult(result=result, executions=[ex], status="completed")
+
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", _Distcc)
+    cfg = AssessmentConfig(name="lab", scope=Scope(targets=["127.0.0.1"]),
+                           ports="3632", output_dir=str(tmp_path))
+    assessment = run_assessment(cfg)
+    # Without --confirm the only applicable check (distcc) is active -> none to run.
+    with pytest.raises(engine.EngineError, match="pass --confirm"):
+        run_checks(assessment.output_dir, confirm=False)
+
+
+def test_run_checks_confirmed_upgrades_verification(ftp_assessment, monkeypatch):
+    monkeypatch.setattr(checks, "nmap_present", lambda: True)
+
+    def fake_run_check(host, port, check, timeout=120):
+        return {"check_id": check.id, "title": check.title, "active": check.active,
+                "scripts": list(check.scripts), "argv": ["nmap", "stub"],
+                "xml": SAMPLE_XML, "stderr": "", "exit_code": 0,
+                "started_at": "t0", "ended_at": "t1",
+                "outputs": {"ftp-vsftpd-backdoor": "VULNERABLE"},
+                "verdict": "confirmed", "output": "VULNERABLE"}
+
+    monkeypatch.setattr(checks, "run_check", fake_run_check)
+    view = run_checks(ftp_assessment.output_dir, confirm=True)
+    obs = next(o for o in view["observations"] if o["port"] == 21)
+    assert obs["verification"] == "confirmed"
+    assert obs["verification_source"] == "check"
+    assert obs["checks"][0]["check_id"] == "ftp_vsftpd_backdoor"
+    assert any(r["kind"] == "checks" for r in view["runs"])
+    # The finding inherits the confirmed verification.
+    ftp_find = [f for f in view["findings"] if "ftp" in f["rule_id"]]
+    assert ftp_find and ftp_find[0]["verification"] == "confirmed"
+
+
+def test_ssh_enum_is_safe_and_confirms_on_weak_algorithms():
+    # SSH enumeration is non-intrusive recon -> available without --confirm.
+    chk = next(c for c in checks.CHECKS if c.id == "ssh_enum")
+    assert not chk.active and "ssh" in chk.services
+    assert chk.id in {c.id for c in checks.select_checks("ssh", 22, confirm=False)}
+    # A deprecated algorithm the server offers is directly observed -> confirmed.
+    weak = {"ssh2-enum-algos": "kex: diffie-hellman-group1-sha1\nenc: aes128-cbc, 3des-cbc"}
+    assert checks.decide(chk, weak) == "confirmed"
+    # A hardened server (only modern algorithms) matches no marker -> inconclusive.
+    strong = {"ssh2-enum-algos": "kex: curve25519-sha256\nenc: aes256-gcm@openssh.com\n"
+              "mac: hmac-sha2-256", "ssh-auth-methods": "publickey"}
+    assert checks.decide(chk, strong) == "inconclusive"
+
+
+def test_redis_unauth_confirms_on_info_dump():
+    chk = next(c for c in checks.CHECKS if c.id == "redis_unauth")
+    assert not chk.active and "redis" in chk.services
+    assert chk.id in {c.id for c in checks.select_checks("redis", 6379, confirm=False)}
+    # Unauthenticated Redis returns its INFO (version etc.) -> confirmed.
+    assert checks.decide(chk, {"redis-info": "Version 7.2.0\nOS Linux"}) == "confirmed"
+    # Auth-required Redis returns an error, not server info.
+    assert checks.decide(chk, {"redis-info": "NOAUTH Authentication required."}) \
+        == "inconclusive"
+
+
+def test_memcached_unauth_confirms_on_stats():
+    chk = next(c for c in checks.CHECKS if c.id == "memcached_unauth")
+    assert not chk.active and "memcached" in chk.services
+    assert chk.id in {c.id for c in checks.select_checks("memcached", 11211, confirm=False)}
+    assert checks.decide(chk, {"memcached-info": "Uptime: 6950 seconds\nArchitecture: 64 bit"}) \
+        == "confirmed"
+    assert checks.decide(chk, {"memcached-info": "ERROR: authentication required"}) \
+        == "inconclusive"
