@@ -3,6 +3,29 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.8.0] — "Credentials" — 2026-12-09
+
+**Theme: Credentials.** Operator-supplied credentials drive authenticated, read-only
+enumeration — never logged, never written to evidence (passed via environment or
+stdin, never argv). One known credential is used, not guessed: **no password
+spraying**. Validated live against GOAD and Metasploitable.
+
+### Added
+- **Credential input**: `--creds-file` (gitignored YAML, `secret_env` support) and
+  `--cred SERVICE:USER:SECRET` on `scan` / `enumerate`; `icepick creds` lists the
+  configured credentials with secrets redacted.
+- **Authenticated AD enumeration** (`rpcclient` SAMR): domain users, groups, and
+  privileged-group membership → an **`admin` flag** in the identity model.
+- **Authenticated SMB enumeration** (`smbclient`): shares and readable-share contents,
+  flagging notable files; **credential-reuse detection** when one credential
+  authenticates to more than one host.
+- **Hash loot for hashcat**: captured hashes are organised into
+  `loot/hashes/<kind>_<mode>.txt` with a README of ready-to-run `hashcat` commands.
+  Native **AS-REP** (`$krb5asrep$`, mode 18200) extraction.
+- **Exegol/Kali tool wrappers** (optional, used when present; `icepick doctor` lists
+  them): **kerberoast** via impacket `GetUserSPNs` (`$krb5tgs$`, mode 13100).
+  `secretsdump`/`evil-winrm` are surfaced but never auto-run.
+
 ## [0.7.1] — 2026-12-09
 
 ### Added

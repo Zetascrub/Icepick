@@ -296,6 +296,21 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "mssql_ntlm_info": ("low", "The MSSQL service discloses the AD domain, computer "
                         "name and OS build via unauthenticated NTLM negotiation. "
                         "Firewall the database to trusted hosts."),
+    "ad_authed_enum": ("low", "Authenticated domain users can enumerate all accounts, "
+                       "groups and privileged-group membership (inherent to AD). Treat "
+                       "the enumerated admins as high-value targets, enforce "
+                       "least-privilege group membership, and tier administrative "
+                       "accounts."),
+    "kerberoast": ("high", "These service accounts have SPNs, so any authenticated user "
+                   "can request their service tickets and crack them offline "
+                   "(Kerberoasting). Use long (25+ char) managed/group-managed service "
+                   "account passwords, or gMSA, and remove unused SPNs."),
+    "smb_authed": ("medium", "An authenticated user can read these shares; review them "
+                   "for secrets (scripts, configs, credentials) and apply "
+                   "least-privilege share/NTFS permissions."),
+    "cred_reuse": ("high", "This credential authenticates to multiple hosts — a single "
+                   "compromised account grants lateral reach. Use unique per-host "
+                   "local accounts (LAPS) and tier administrative credentials."),
     "smb_enum": ("low", "Restrict anonymous SMB access; confirm shares are intended."),
     "smb_signing": ("medium", "Require SMB signing on all hosts (enforce it on "
                     "domain controllers via Group Policy); without it, captured "

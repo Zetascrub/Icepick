@@ -87,6 +87,12 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
                         "confirm (lab targets only)")
     s.add_argument("--gentle", action="store_true",
                    help="throttle web tools against fragile targets")
+    s.add_argument("--creds-file", default=None,
+                   help="YAML credential file for authenticated enumeration "
+                        "(gitignored; entries may use secret_env)")
+    s.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
+                   help="inline credential (repeatable); secret is visible in shell "
+                        "history/ps — prefer --creds-file")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -216,8 +222,17 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
     except (ConfigError, ScopeError) as exc:
         console.print(f"[red]Config error:[/red] {exc}")
         return 2
+    from icepick.credentials import load_credentials
+    try:
+        creds, warnings = load_credentials(getattr(args, "creds_file", None),
+                                           getattr(args, "cred", None))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Credential error:[/red] {exc}")
+        return 2
+    for w in dict.fromkeys(warnings):
+        console.print(f"[yellow]warn[/yellow] {w}")
     return _run(cfg, quiet=args.quiet, web=args.web, deep=args.deep or enumerate_all,
-                confirm=args.confirm, gentle=args.gentle)
+                confirm=args.confirm, gentle=args.gentle, credentials=creds)
 
 
 def _cmd_doctor() -> int:
@@ -241,6 +256,15 @@ def _cmd_doctor() -> int:
             console.print(f"  [green]OK[/green]   {name}")
         else:
             console.print(f"  [yellow]opt[/yellow]  {name} — not found (that check is skipped)")
+    # Optional credentialed AD tools (Exegol/Kali): used only with --creds-file/--cred;
+    # a missing one just skips its enumeration.
+    from icepick import kali_tools
+    console.print("[dim]credentialed AD tools (Exegol/Kali, used with --creds-file):[/dim]")
+    for label, present in kali_tools.toolset_status():
+        if present:
+            console.print(f"  [green]OK[/green]   {label}")
+        else:
+            console.print(f"  [yellow]opt[/yellow]  {label} — not found")
     # Optional wordlists: SecLists widens username / content-discovery lists when
     # present; its absence only means the smaller bundled lists are used.
     from icepick import kerberos
@@ -341,7 +365,7 @@ def _cmd_wizard() -> int:
 
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
-         confirm: bool = False, gentle: bool = False) -> int:
+         confirm: bool = False, gentle: bool = False, credentials=None) -> int:
     try:
         cfg.validate()
     except (ConfigError, ScopeError) as exc:
@@ -380,7 +404,7 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
     ok = assessment.status in ("completed", "partial")
     if (web or deep) and ok:
         run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
-                 confirm=confirm, gentle=gentle,
+                 confirm=confirm, gentle=gentle, credentials=credentials,
                  # quiet still streams phase/check/warn lines (via the dashboard's
                  # plain printer) so an unattended deep run isn't silent for its
                  # longest phase; the live dashboard owns it when not quiet.

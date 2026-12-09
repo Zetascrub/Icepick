@@ -14,9 +14,23 @@ access. No spraying, no guessing — a credential is used, not discovered.
 from __future__ import annotations
 
 import os
+import subprocess
 from dataclasses import dataclass, field
 
 _REDACTED = "***"
+
+
+def run_tool(argv: list[str], secret: str, *, env_var: str = "PASSWD",
+             timeout: int = 25, input_text: str | None = None):
+    """Run an external auth tool with the *secret* passed through the environment
+    (default PASSWD, honoured by Samba's smbclient/rpcclient), never on argv. The
+    caller must keep the secret out of argv so it never reaches stored evidence;
+    this only handles the environment side. Returns a CompletedProcess."""
+    env = dict(os.environ)
+    if secret:
+        env[env_var] = secret
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                          env=env, input=input_text)
 
 
 def _split_principal(user: str) -> tuple[str, str]:

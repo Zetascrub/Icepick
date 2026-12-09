@@ -18,14 +18,19 @@ import yaml
 from icepick import (
     __codename__,
     __version__,
+    ad_enum,
     checks,
+    hashes,
+    kali_tools,
     kerberos,
+    smb_enum,
     tools,
     verify,
     webrecon,
 )
 from icepick.config import PROFILES, AssessmentConfig
 from icepick.contract import Dependency, Emit, ModuleContext
+from icepick.credentials import Credentials
 from icepick.export import write_exports
 from icepick.model import VERIFICATION_STATES, Execution, ScanResult
 from icepick.nmap import NmapServiceEnum, nmap_version
@@ -833,6 +838,11 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
             names = [a["username"] for a in accounts]
             roastable = [a["username"] for a in accounts
                          if "asrep_roastable" in a["flags"]]
+            asrep_hashes = [a["asrep_hash"] for a in accounts if a.get("asrep_hash")]
+            loot_rel = hashes.record(ws.root, "krb5asrep", asrep_hashes)
+            for a in accounts:
+                a.pop("asrep_hash", None)         # hash lives only in the loot file,
+            #                                       never in identity facts / evidence
             raw = json.dumps({"host": host, "realm": realm,
                               "accounts": accounts}, indent=2).encode()
             rel, sha = ws.write_evidence(
@@ -857,11 +867,14 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
                 "identity": {"domain": realm.lower(), "naming_contexts": [],
                              "accounts": accounts}}))
             if roastable:
+                out = ", ".join(roastable)
+                if loot_rel:
+                    out += f" — hashes saved to {loot_rel} (hashcat -m 18200)"
                 results.append((o["key"], {
                     "check_id": "kerberos_asrep", "active": False,
                     "title": f"AS-REP-roastable account(s): {', '.join(roastable)}",
                     "tool": "icepick-kerberos", "detail": roastable, "verdict": "confirmed",
-                    "output": ", ".join(roastable), "execution_id": ex.id}))
+                    "output": out, "execution_id": ex.id}))
 
     store.record_checks_run(run_id, results, executions, confirm=False)
     view = store.current_view()
@@ -873,10 +886,247 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
     return view
 
 
+_AD_CRED_SERVICES = ("smb", "ldap", "ad", "cifs", "microsoft-ds", "*")
+
+
+def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
+                       credentials: Credentials | None = None,
+                       emit: Emit | None = None,
+                       cancel: threading.Event | None = None) -> dict:
+    """Credentialed second wave: on SMB hosts (445), use an operator-supplied
+    credential to enumerate domain users/groups over SAMR (rpcclient) and flag
+    members of privileged groups as admins. Read-only; the secret is passed via
+    the environment, never argv, so it never reaches the stored evidence."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    creds = [c for c in (credentials.items if credentials else [])
+             if c.service in _AD_CRED_SERVICES]
+    if not creds or not ad_enum.available():
+        return view
+    smb_obs: dict[str, dict] = {}
+    for o in store.select(None, None, open_only=True):
+        if o["port"] == 445 or (o.get("service") or "").lower() in ("microsoft-ds", "smb"):
+            smb_obs.setdefault(o["asset"], o)
+    if not smb_obs:
+        return view
+
+    emit({"type": "phase", "phase": f"AD authed enum ({len(smb_obs)} host(s))"})
+    run_id = _make_run_id(store)
+    store.snapshot_history()
+    executions: list[Execution] = []
+    results: list[tuple[str, dict]] = []
+    for host, o in smb_obs.items():
+        if cancel.is_set():
+            break
+        for cred in creds:
+            facts = ad_enum.enumerate_domain(host, cred)
+            if not facts:
+                continue
+            accounts = facts["accounts"]
+            admins = [a["username"] for a in accounts if "admin" in a["flags"]]
+            raw = json.dumps({"host": host, "domain": facts["domain"],
+                              "accounts": accounts, "groups": facts["groups"]},
+                             indent=2).encode()
+            rel, sha = ws.write_evidence(
+                "ad_enum", f"ad-authed-{_slug(host)}-{run_id}.json", raw)
+            # argv carries the operator's username (not secret) for provenance.
+            ex = Execution(
+                id=f"ad-enum-{_slug(host)}-{run_id}", module="ad_enum",
+                tool="rpcclient", tool_version=nmap_version() or "unknown",
+                argv=["rpcclient", "-U", cred.principal, f"//{host}",
+                      "-c", "enumdomusers;enumdomgroups;querygroupmem"],
+                started_at=_now(), ended_at=_now(), exit_code=0, status="completed",
+                stdout_sha256=sha, raw_outputs=[{"path": rel, "sha256": sha}])
+            executions.append(ex)
+            names = [a["username"] for a in accounts]
+            emit({"type": "check", "asset": host, "port": o["port"],
+                  "check": "ad_authed_enum", "active": False, "verdict": "confirmed"})
+            title = (f"Authenticated AD enumeration ({facts['domain'] or 'domain'}): "
+                     f"{len(names)} accounts, {len(admins)} privileged")
+            results.append((o["key"], {
+                "check_id": "ad_authed_enum", "active": False, "title": title,
+                "tool": "rpcclient", "detail": names[:100], "verdict": "confirmed",
+                "output": ("admins: " + ", ".join(admins)) if admins else ", ".join(names[:50]),
+                "execution_id": ex.id, "identity": facts}))
+            break                                      # first working cred wins per host
+
+    if not results:
+        emit({"type": "done", "status": "completed", "output_dir": str(ws.root)})
+        return view
+    store.record_checks_run(run_id, results, executions, confirm=False)
+    view = store.current_view()
+    write_exports(ws, view)
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root),
+          "ad_accounts": sum(len(r["detail"]) for _, r in results)})
+    return view
+
+
+def run_smb_authed_enum(ref: str, runs_dir: str = "runs",
+                        credentials: Credentials | None = None,
+                        emit: Emit | None = None,
+                        cancel: threading.Event | None = None) -> dict:
+    """Credentialed second wave: on SMB hosts (445), use the operator's credential(s)
+    to list shares and the top-level contents of each readable disk share, flagging
+    notable files. Trying each known cred against every SMB host also reveals
+    credential reuse (a cred that authenticates to more than one host). Read-only;
+    the secret goes via the environment, never argv, so evidence stays secret-free."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    creds = [c for c in (credentials.items if credentials else [])
+             if c.service in _AD_CRED_SERVICES]
+    if not creds or not smb_enum.available():
+        return view
+    smb_obs: dict[str, dict] = {}
+    for o in store.select(None, None, open_only=True):
+        if o["port"] == 445 or (o.get("service") or "").lower() in ("microsoft-ds", "smb"):
+            smb_obs.setdefault(o["asset"], o)
+    if not smb_obs:
+        return view
+
+    emit({"type": "phase", "phase": f"SMB authed enum ({len(smb_obs)} host(s))"})
+    run_id = _make_run_id(store)
+    store.snapshot_history()
+    executions: list[Execution] = []
+    results: list[tuple[str, dict]] = []
+    reuse: dict[str, list[str]] = {}        # principal -> hosts it authenticated to
+    host_ex: dict[str, str] = {}            # host -> execution id
+    for host, o in smb_obs.items():
+        if cancel.is_set():
+            break
+        for cred in creds:
+            facts = smb_enum.enumerate_shares(host, cred)
+            if not facts:
+                continue
+            reuse.setdefault(cred.principal, []).append(host)
+            raw = json.dumps(facts, indent=2).encode()
+            rel, sha = ws.write_evidence(
+                "smb_enum", f"smb-authed-{_slug(host)}-{run_id}.json", raw)
+            ex = Execution(
+                id=f"smb-enum-{_slug(host)}-{run_id}", module="smb_enum",
+                tool="smbclient", tool_version=nmap_version() or "unknown",
+                argv=["smbclient", "-L", f"//{host}", "-U", cred.principal],
+                started_at=_now(), ended_at=_now(), exit_code=0, status="completed",
+                stdout_sha256=sha, raw_outputs=[{"path": rel, "sha256": sha}])
+            executions.append(ex)
+            host_ex[host] = ex.id
+            readable, notablef = facts["readable"], facts["notable"]
+            emit({"type": "check", "asset": host, "port": o["port"],
+                  "check": "smb_authed", "active": False, "verdict": "confirmed"})
+            results.append((o["key"], {
+                "check_id": "smb_authed", "active": False,
+                "title": f"Authenticated SMB: {len(readable)} readable share(s) as "
+                         f"{cred.principal}",
+                "tool": "smbclient", "detail": (notablef or readable), "verdict": "confirmed",
+                "output": ("notable files: " + ", ".join(notablef[:20])) if notablef
+                          else ("readable: " + ", ".join(readable)),
+                "execution_id": ex.id}))
+            break                                      # first working cred per host
+    for principal, hosts in reuse.items():
+        if len(hosts) < 2:
+            continue
+        for h in hosts:
+            results.append((smb_obs[h]["key"], {
+                "check_id": "cred_reuse", "active": False,
+                "title": f"Credential reuse: {principal} authenticates to "
+                         f"{len(hosts)} SMB hosts",
+                "tool": "smbclient", "detail": hosts, "verdict": "confirmed",
+                "output": ", ".join(hosts), "execution_id": host_ex[h]}))
+
+    if not results:
+        emit({"type": "done", "status": "completed", "output_dir": str(ws.root)})
+        return view
+    store.record_checks_run(run_id, results, executions, confirm=False)
+    view = store.current_view()
+    write_exports(ws, view)
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root),
+          "smb_hosts": len(host_ex)})
+    return view
+
+
+def run_cred_tools(ref: str, runs_dir: str = "runs",
+                   credentials: Credentials | None = None,
+                   emit: Emit | None = None,
+                   cancel: threading.Event | None = None) -> dict:
+    """Credentialed second wave using optional Exegol/Kali tools when present.
+
+    Kerberoasts via impacket GetUserSPNs (needs valid creds + the realm from the
+    identity model) and saves the $krb5tgs$ hashes to loot/hashes for offline
+    cracking. Skipped entirely when the tool isn't installed. The password is fed on
+    stdin, never argv, so it never reaches the stored evidence."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    creds = [c for c in (credentials.items if credentials else [])
+             if c.service in _AD_CRED_SERVICES]
+    realms = _realms_from_view(view)
+    if not creds or not realms or not kali_tools.kerberoast_available():
+        return view
+    dc_obs: dict[str, dict] = {}
+    for o in store.select(None, None, open_only=True):
+        if o["port"] in (88, 389, 445) or (o.get("service") or "").lower() in _KRB_SERVICES:
+            dc_obs.setdefault(o["asset"], o)
+    if not dc_obs:
+        return view
+
+    emit({"type": "phase", "phase": "kerberoast (GetUserSPNs)"})
+    run_id = _make_run_id(store)
+    store.snapshot_history()
+    executions: list[Execution] = []
+    results: list[tuple[str, dict]] = []
+    for host, o in dc_obs.items():
+        if cancel.is_set():
+            break
+        done = False
+        for realm in realms:
+            for cred in creds:
+                tgs = kali_tools.kerberoast(host, realm, cred)
+                if not tgs:
+                    continue
+                loot_rel = hashes.record(ws.root, "krb5tgs", tgs)
+                spn_users = kali_tools.tgs_users(tgs)
+                ex = Execution(
+                    id=f"kerberoast-{_slug(host)}-{run_id}", module="kali_tools",
+                    tool="GetUserSPNs", tool_version="impacket",
+                    argv=["GetUserSPNs", f"{realm.lower()}/{cred.username}",
+                          "-dc-ip", host, "-request"],
+                    started_at=_now(), ended_at=_now(), exit_code=0, status="completed",
+                    stdout_sha256="", raw_outputs=[])
+                executions.append(ex)
+                emit({"type": "check", "asset": host, "port": o["port"],
+                      "check": "kerberoast", "active": False, "verdict": "confirmed"})
+                out = ", ".join(spn_users)
+                if loot_rel:
+                    out += f" — {len(tgs)} hash(es) saved to {loot_rel} (hashcat -m 13100)"
+                results.append((o["key"], {
+                    "check_id": "kerberoast", "active": False,
+                    "title": f"Kerberoastable SPN account(s): {', '.join(spn_users)}",
+                    "tool": "GetUserSPNs", "detail": spn_users, "verdict": "confirmed",
+                    "output": out, "execution_id": ex.id}))
+                done = True
+                break
+            if done:
+                break
+
+    if not results:
+        emit({"type": "done", "status": "completed", "output_dir": str(ws.root)})
+        return view
+    store.record_checks_run(run_id, results, executions, confirm=False)
+    view = store.current_view()
+    write_exports(ws, view)
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root)})
+    return view
+
+
 def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
              gentle: bool = False, web: bool = True, do_checks: bool = True,
              followup: bool = True, research: bool = True, smb_spider: bool = True,
              db_loot: bool = True, kerberos_enum: bool = True,
+             credentials: Credentials | None = None,
              emit: Emit | None = None, cancel: threading.Event | None = None) -> dict:
     """Auto-launch per-service deep enumeration on an existing assessment.
 
@@ -904,6 +1154,16 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
         # After checks: the identity model now has the realm from the LDAP pass.
         ("kerberos user-enum", do_checks and kerberos_enum,
          lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
+        # Credentialed wave: only when the operator supplied a credential.
+        ("AD authed enum", do_checks and bool(credentials),
+         lambda: run_ad_authed_enum(ref, runs_dir, credentials=credentials,
+                                    emit=emit, cancel=cancel)),
+        ("SMB authed enum", do_checks and bool(credentials),
+         lambda: run_smb_authed_enum(ref, runs_dir, credentials=credentials,
+                                     emit=emit, cancel=cancel)),
+        ("kerberoast", do_checks and bool(credentials),
+         lambda: run_cred_tools(ref, runs_dir, credentials=credentials,
+                                emit=emit, cancel=cancel)),
     ):
         if not enabled or cancel.is_set():
             continue
@@ -916,7 +1176,8 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
 
 
 def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool = False,
-                  web: bool = True, do_checks: bool = True, emit: Emit | None = None,
+                  web: bool = True, do_checks: bool = True,
+                  credentials: Credentials | None = None, emit: Emit | None = None,
                   cancel: threading.Event | None = None) -> dict:
     """Aim-and-enumerate: discover services, then auto-launch per-service deep
     enumeration in one engine-owned flow (design §4; UI-independent)."""
@@ -927,7 +1188,8 @@ def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool 
         return load_view(assessment.output_dir)
     runs_dir = str(Path(assessment.output_dir).parent)
     return run_deep(assessment.output_dir, runs_dir, confirm=confirm, gentle=gentle,
-                    web=web, do_checks=do_checks, emit=emit, cancel=cancel)
+                    web=web, do_checks=do_checks, credentials=credentials,
+                    emit=emit, cancel=cancel)
 
 
 def load_view(ref: str, runs_dir: str = "runs") -> dict:
