@@ -334,18 +334,51 @@ class ScreenshotAdapter(_Base):
                             "inconclusive", output, [url])
 
 
-def _parse_enum4linux_json(path: str) -> tuple[list[str], list[str], str]:
-    """(shares, users, os) from an enum4linux-ng JSON file; empty on any error."""
+def _enum4linux_domain(data: dict) -> str:
+    """Best-effort AD/NetBIOS domain from an enum4linux-ng JSON (several shapes)."""
+    for k in ("domain", "smb_domain", "workgroup"):
+        v = data.get(k)
+        if isinstance(v, str) and v:
+            return v
+    oi = data.get("os_info") or {}
+    for k in ("Domain", "domain", "Workgroup", "workgroup"):
+        v = oi.get(k)
+        if isinstance(v, str) and v:
+            return v
+    return ""
+
+
+def _parse_enum4linux_json(path: str):
+    """(shares, users, os, accounts) from an enum4linux-ng JSON file; empty on error.
+
+    enum4linux-ng keys ``users`` by *username* for a workgroup/Samba host but by
+    *RID* (with the name inside the value) when it RID-cycles a domain — so the old
+    `users.keys()` showed bare RIDs on AD (the v0.7 bug). Resolve the real username
+    from the value, keep the RID, and strip any ``DOMAIN\\`` prefix for the domain.
+    """
     import json as _json
     try:
         with open(path, encoding="utf-8", errors="ignore") as fh:
             data = _json.load(fh)
     except (OSError, ValueError):
-        return [], [], ""
+        return [], [], "", []
     oi = data.get("os_info") or {}
-    return (sorted((data.get("shares") or {}).keys()),
-            sorted((data.get("users") or {}).keys()),
-            oi.get("OS") or oi.get("os") or "")
+    base_domain = _enum4linux_domain(data)
+    users: list[str] = []
+    accounts: list[dict] = []
+    for rid, info in (data.get("users") or {}).items():
+        name = info.get("username") if isinstance(info, dict) else info
+        if not isinstance(name, str) or not name:
+            name = str(rid)                       # fall back to the RID itself
+        domain = base_domain
+        if "\\" in name:                          # e.g. "SEVENKINGDOMS\\brandon.stark"
+            domain, name = name.split("\\", 1)
+        users.append(name)
+        accounts.append({"username": name, "domain": domain, "flags": [],
+                         "rid": str(rid) if str(rid).isdigit() else None})
+    accounts.sort(key=lambda a: a["username"].lower())
+    return (sorted((data.get("shares") or {}).keys()), sorted(users),
+            oi.get("OS") or oi.get("os") or "", accounts)
 
 
 class Enum4linuxAdapter(_Base):
@@ -366,7 +399,7 @@ class Enum4linuxAdapter(_Base):
         argv = ["enum4linux-ng", "-A", "-oJ", jf.name[:-5], asset]
         started = _now()
         out, err, code = _run(argv, timeout)
-        shares, users, os_info = _parse_enum4linux_json(jf.name)
+        shares, users, os_info, accounts = _parse_enum4linux_json(jf.name)
         import contextlib
         import os
         with contextlib.suppress(OSError):
@@ -380,8 +413,12 @@ class Enum4linuxAdapter(_Base):
             lines.append("shares: " + ", ".join(shares))
         if users:
             lines.append(f"users ({len(users)}): " + ", ".join(users[:30]))
-        return self._result(argv, out, err, code, started, verdict,
-                            _excerpt(lines) or (out[:600]), shares + users)
+        res = self._result(argv, out, err, code, started, verdict,
+                           _excerpt(lines) or (out[:600]), shares + users)
+        if accounts:                              # feed the identity model (v0.7)
+            res["identity"] = {"domain": accounts[0]["domain"],
+                               "naming_contexts": [], "accounts": accounts}
+        return res
 
 
 class DnsReconAdapter(_Base):

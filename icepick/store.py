@@ -12,7 +12,7 @@ import datetime as _dt
 import json
 from dataclasses import dataclass, field
 
-from icepick import __codename__, __version__
+from icepick import __codename__, __version__, identity
 from icepick.findings import build_findings
 from icepick.model import Execution, ScanResult, _addr_sort_key
 from icepick.workspace import Workspace
@@ -260,6 +260,7 @@ class AssessmentStore:
             "assets": [assets[k] for k in sorted(assets, key=_addr_sort_key)],
             "observations": obs_list,
             "findings": [f.to_dict() for f in build_findings(obs_list)],
+            "identity": identity.build_identity(obs_list),
             "latest_diff": self.runs[-1].get("diff") if self.runs else None,
             "messages": self.data.get("messages", []),
         }

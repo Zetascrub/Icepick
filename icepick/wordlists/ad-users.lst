@@ -1,0 +1,56 @@
+# Service-general candidate AD usernames for unauthenticated Kerberos user-enum.
+# Deliberately NOT lab-specific: universal built-ins (administrator/guest/krbtgt)
+# plus common administrative and service-account names seen across real estates.
+# Operators should supply their own list for a real engagement; this is a floor.
+administrator
+admin
+guest
+krbtgt
+backup
+backupadmin
+service
+svc
+svc_admin
+svc-admin
+svcadmin
+sqlsvc
+sql_svc
+sql-svc
+mssqlsvc
+mssql
+sql
+sqladmin
+web
+webadmin
+iis
+iisadmin
+apache
+tomcat
+ftp
+ftpuser
+ftpadmin
+helpdesk
+support
+operator
+scanner
+printer
+print
+spooler
+exchange
+exchadmin
+sharepoint
+veeam
+ldap
+ldapbind
+bind
+vpn
+remote
+rdp
+test
+testuser
+user
+default
+oracle
+postgres
+jenkins
+ansible

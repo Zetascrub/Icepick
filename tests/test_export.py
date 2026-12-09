@@ -95,3 +95,41 @@ def test_markdown_renders_findings_section():
     assert "## Findings" in md
     assert "Cleartext remote login (telnet)" in md
     assert "10.0.0.1:23" in md
+
+
+def _identity_data():
+    return {"name": "ad", "assessment_id": "a", "status": "completed",
+            "icepick_version": "0.7.0", "codename": "Breadth",
+            "config": {"profile": "safe", "ports": "all",
+                       "scope": {"targets": ["192.168.56.10"]}},
+            "dependencies": [], "executions": [], "runs": [], "observations": [],
+            "assets": [], "findings": [],
+            "identity": {
+                "domains": [{"domain": "sevenkingdoms.local",
+                             "forest_root": "sevenkingdoms.local",
+                             "functional_level": "2016 or later",
+                             "dcs": ["kingslanding.sevenkingdoms.local"],
+                             "naming_contexts": []}],
+                "accounts": [{"username": "brandon.stark",
+                              "domain": "sevenkingdoms.local", "rid": "1114",
+                              "flags": ["asrep_roastable"], "sources": ["ldap_anon"]}]}}
+
+
+def test_identity_section_renders_markdown_and_html():
+    data = _identity_data()
+    md = render_markdown(data)
+    assert "## Identity (Active Directory)" in md
+    assert "sevenkingdoms.local" in md
+    assert "2016 or later" in md
+    assert "brandon.stark" in md and "asrep_roastable" in md
+    html = render_html(data)
+    assert "Identity (Active Directory)" in html
+    assert "kingslanding.sevenkingdoms.local" in html
+    assert "brandon.stark" in html
+
+
+def test_identity_section_absent_when_empty():
+    data = _identity_data()
+    data["identity"] = {}
+    assert "Identity (Active Directory)" not in render_markdown(data)
+    assert "Identity (Active Directory)" not in render_html(data)

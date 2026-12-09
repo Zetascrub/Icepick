@@ -99,11 +99,50 @@ def test_enum4linux_parse(tmp_path):
     jf.write_text(_json.dumps({"shares": {"tmp": {}, "IPC$": {}},
                                "users": {"msfadmin": {}},
                                "os_info": {"OS": "Unix (Samba 3.0.20)"}}))
-    shares, users, os_info = tools._parse_enum4linux_json(str(jf))
+    shares, users, os_info, accounts = tools._parse_enum4linux_json(str(jf))
     assert shares == ["IPC$", "tmp"] and users == ["msfadmin"]
     assert "Samba" in os_info
+    assert accounts == [{"username": "msfadmin", "domain": "", "flags": [],
+                         "rid": None}]
     # Missing/garbage file -> empty, never raises.
-    assert tools._parse_enum4linux_json(str(tmp_path / "nope.json")) == ([], [], "")
+    assert tools._parse_enum4linux_json(str(tmp_path / "nope.json")) == ([], [], "", [])
+
+
+def test_enum4linux_resolves_rids_to_usernames(tmp_path):
+    """AD RID-cycling keys users by RID with the name inside — resolve it (the
+    v0.7 bug was showing bare RIDs), keep the RID, and split a DOMAIN\\ prefix."""
+    import json as _json
+    jf = tmp_path / "ad.json"
+    jf.write_text(_json.dumps({
+        "domain": "SEVENKINGDOMS",
+        "users": {
+            "1114": {"username": "brandon.stark"},
+            "500": {"username": "SEVENKINGDOMS\\administrator"},
+        }}))
+    shares, users, os_info, accounts = tools._parse_enum4linux_json(str(jf))
+    assert users == ["administrator", "brandon.stark"]           # names, not RIDs
+    by_name = {a["username"]: a for a in accounts}
+    assert by_name["brandon.stark"]["rid"] == "1114"
+    assert by_name["brandon.stark"]["domain"] == "SEVENKINGDOMS"
+    assert by_name["administrator"]["domain"] == "SEVENKINGDOMS"  # from the prefix
+
+
+def test_enum4linux_adapter_feeds_identity(tmp_path, monkeypatch):
+    """The adapter attaches an `identity` block the model consumes."""
+    import json as _json
+    jf = tmp_path / "e.json"
+    jf.write_text(_json.dumps({"domain": "NORTH",
+                               "users": {"1104": {"username": "hodor"}}}))
+
+    import types
+    monkeypatch.setattr(tools, "_run", lambda argv, timeout, stdin=None: ("", "", 0))
+    monkeypatch.setattr("tempfile.NamedTemporaryFile",
+                        lambda *a, **k: types.SimpleNamespace(
+                            name=str(jf), close=lambda: None))
+    res = tools.Enum4linuxAdapter().run("10.0.0.1", 445, "microsoft-ds", 30)
+    ident = res["identity"]
+    assert ident["domain"] == "NORTH"
+    assert ident["accounts"][0]["username"] == "hodor"
 
 
 def test_content_discovery_merges_seclists(monkeypatch, tmp_path):

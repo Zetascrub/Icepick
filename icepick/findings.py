@@ -273,9 +273,29 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "mysql_empty_password": ("critical", "Set a strong MySQL root password and "
                              "restrict remote access."),
     "nfs_exports": ("high", "Restrict NFS exports; never export / with no_root_squash."),
+    "rpc_enum": ("low", "The RPC portmapper (rpcbind/111) exposes the registered RPC "
+                 "services and their dynamically-assigned ports. Firewall port 111 and "
+                 "the RPC services (NFS, mountd, nlockmgr, …) to trusted hosts and "
+                 "disable any that are unused."),
     "ldap_anon": ("medium", "Disable anonymous LDAP bind / directory read; require "
                   "authentication so unauthenticated clients can't enumerate domain "
                   "users, groups and computers."),
+    "kerberos_userenum": ("low", "Kerberos username enumeration is largely inherent "
+                          "to the protocol; treat the enumerated accounts as known to "
+                          "attackers, enforce strong/unique passwords, remove stale "
+                          "accounts, and monitor for AS-REQ enumeration bursts (event "
+                          "4768/4771)."),
+    "kerberos_asrep": ("high", "Enable Kerberos pre-authentication on these accounts "
+                       "(clear 'Do not require Kerberos preauthentication'); without it "
+                       "their AS-REP can be requested unauthenticated and cracked "
+                       "offline (AS-REP roasting)."),
+    "rdp_ntlm_info": ("low", "The RDP service discloses the AD domain, computer "
+                      "name and OS build via unauthenticated NTLM negotiation — "
+                      "largely inherent to the protocol. Restrict RDP exposure to "
+                      "trusted networks (VPN) and keep NLA enabled."),
+    "mssql_ntlm_info": ("low", "The MSSQL service discloses the AD domain, computer "
+                        "name and OS build via unauthenticated NTLM negotiation. "
+                        "Firewall the database to trusted hosts."),
     "smb_enum": ("low", "Restrict anonymous SMB access; confirm shares are intended."),
     "smb_signing": ("medium", "Require SMB signing on all hosts (enforce it on "
                     "domain controllers via Group Policy); without it, captured "

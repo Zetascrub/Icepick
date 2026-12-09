@@ -3,7 +3,8 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "icepick"
+# Distribution name on PyPI ("icepick" is taken); the CLI command stays `icepick`.
+name = "icepick-scanner"
 version = "0.6.0"
 description = "IcePick — a scope-first, evidence-rich security-testing orchestrator."
 authors = [{ name = "Thomas O'Donnell" }]

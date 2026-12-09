@@ -18,6 +18,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from icepick import identity
+
 _WORDLISTS = Path(__file__).resolve().parent / "wordlists"
 _USERDB = _WORDLISTS / "default-user.lst"
 _PASSDB = _WORDLISTS / "default-pass.lst"
@@ -72,6 +74,15 @@ CHECKS: tuple[NseCheck, ...] = (
              markers=("samaccountname",), script_args="ldap.maxobjects=50"),
     NseCheck("nfs_exports", ("rpcbind", "nfs", "mountd"),
              ("nfs-showmount", "nfs-ls"), "NFS exports", markers=("/",)),
+    # Full RPC service inventory behind the portmapper: reveals which RPC programs
+    # (NFS, mountd, nlockmgr, status, ypserv, …) are registered and the dynamic
+    # ports they listen on — useful recon and follow-up surface. Confirmed only
+    # when a real program beyond the portmapper itself is registered, so a bare
+    # rpcbind stays inconclusive. Read-only.
+    NseCheck("rpc_enum", ("rpcbind",), ("rpcinfo",),
+             "RPC service enumeration (portmapper)",
+             markers=("nfs", "mountd", "nlockmgr", "status", "ypserv",
+                      "rquotad", "rusersd", "sprayd")),
     NseCheck("mysql_empty_password", ("mysql",), ("mysql-empty-password",),
              "MySQL empty root password", markers=("empty password",)),
     NseCheck("ssh_enum", ("ssh",),
@@ -116,7 +127,26 @@ CHECKS: tuple[NseCheck, ...] = (
     NseCheck("tls_config", ("https", "ssl/http", "https-alt", "smtps", "imaps",
                             "pop3s"), ("ssl-enum-ciphers", "ssl-cert"),
              "TLS configuration"),
+    # NTLM identity disclosure: a Windows service's NTLM negotiation leaks the AD
+    # domain, DNS domain, forest/tree name, computer FQDN and OS build — all
+    # unauthenticated and pre-auth, so it works even on NLA-hardened hosts. Feeds
+    # the identity model (see _IDENTITY_EXTRACTORS). Read-only.
+    NseCheck("rdp_ntlm_info", ("ms-wbt-server", "rdp"), ("rdp-ntlm-info",),
+             "RDP NTLM identity disclosure",
+             markers=("dns_computer_name", "netbios_domain_name")),
+    NseCheck("mssql_ntlm_info", ("ms-sql-s", "mssql", "ms-sql"),
+             ("ms-sql-ntlm-info",), "MSSQL NTLM identity disclosure",
+             markers=("dns_computer_name", "netbios_domain_name")),
 )
+
+
+# check_id -> a parser that turns the check's full NSE output into compact
+# identity facts (consumed by store.current_view -> the Identity report section).
+_IDENTITY_EXTRACTORS = {
+    "ldap_anon": identity.extract_from_ldap,
+    "rdp_ntlm_info": identity.extract_from_ntlm,
+    "mssql_ntlm_info": identity.extract_from_ntlm,
+}
 
 
 def select_checks(service: str, port: int, confirm: bool) -> list[NseCheck]:
@@ -201,7 +231,7 @@ def run_check(host: str, port: int, check: NseCheck, timeout: float = 120) -> di
     except OSError as exc:
         xml_text, stderr, code = "", str(exc), None
     outputs = parse_script_output(xml_text, port)
-    return {
+    result = {
         "check_id": check.id, "title": check.title, "active": check.active,
         "scripts": list(check.scripts), "detail": list(check.scripts),
         "tool": "nmap", "module": "nse_check", "ext": "xml", "available": True,
@@ -211,3 +241,11 @@ def run_check(host: str, port: int, check: NseCheck, timeout: float = 120) -> di
         "outputs": outputs, "verdict": decide(check, outputs),
         "output": _excerpt(outputs),
     }
+    # Capture AD identity facts here, from the full (untruncated) NSE output, so
+    # the stored result carries domain/DC/host facts the excerpt would lose.
+    extractor = _IDENTITY_EXTRACTORS.get(check.id)
+    if extractor:
+        ident = extractor(outputs)
+        if ident:
+            result["identity"] = ident
+    return result

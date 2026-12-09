@@ -51,13 +51,31 @@ degradation for a Pi cyberdeck, Kali or Exegol).
 
 ## Install
 
+The CLI command is always `icepick`; the PyPI distribution is `icepick-scanner`
+(the name `icepick` was taken).
+
 ```bash
-pip install -e .        # or: pip install -r requirements.txt
+# Recommended — isolated, one-command install and update:
+pipx install icepick-scanner
+pipx upgrade icepick-scanner
+
+# Or with uv:
+uv tool install icepick-scanner
+
+# Or plain pip (ideally in a venv):
+pip install icepick-scanner
+
+# From source (development):
+pip install -e ".[dev]"
 ```
 
-Requires **nmap**. For the full battery, run inside **Exegol** or **Kali**
-(nuclei, feroxbuster/ffuf, sqlmap, sslscan, enum4linux-ng, dig). A refreshable
-NVD catalog ships in `data/nvd_catalog.db`.
+Requires **nmap**. The other tools are optional — a missing one only skips its
+own check (`icepick doctor` shows what's available). For the full battery run
+inside **Exegol** or **Kali** (nuclei, feroxbuster/ffuf, sqlmap, sslscan,
+enum4linux-ng, netexec, smbclient, dig). Larger wordlists from **SecLists**
+(`/usr/share/seclists`, `apt install seclists`) are used automatically when
+present. A redistributable NVD catalog ships inside the package
+(`icepick/data/nvd_catalog.db`).
 
 ## Use
 

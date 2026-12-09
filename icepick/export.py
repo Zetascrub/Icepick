@@ -62,6 +62,7 @@ def render_markdown(data: dict) -> str:
 
     _render_diff(L, data.get("latest_diff"))
     _render_findings(L, data.get("findings", []))
+    _render_identity(L, data.get("identity"))
 
     # Per-host services
     L.append("## Services")
@@ -240,6 +241,9 @@ def render_html(data: dict) -> str:
         H.append("</div>")
     H.append("</section>")
 
+    # Identity (Active Directory) — only when AD enumeration produced facts.
+    _render_identity_html(H, data.get("identity"), e)
+
     # Services per host
     H.append("<section><h2>Services</h2>")
     if not assets:
@@ -284,6 +288,40 @@ def render_html(data: dict) -> str:
     return "\n".join(H) + "\n"
 
 
+def _render_identity_html(H: list[str], ident: dict | None, e) -> None:
+    if not ident or not (ident.get("domains") or ident.get("accounts")):
+        return
+    H.append("<section><h2>Identity (Active Directory)</h2>")
+    for d in ident.get("domains", []):
+        name = e(d.get("domain") or "(unidentified domain)")
+        meta = _identity_lines(d)
+        H.append(f"<h3>{name}</h3>")
+        if meta:
+            H.append(f'<div class="sub">{e(meta.replace("`", ""))}</div>')
+    comps = ident.get("computers", [])
+    if comps:
+        H.append(f"<h3>Windows hosts ({len(comps)})</h3>")
+        H.append("<table><thead><tr><th>Host</th><th>NetBIOS</th><th>Domain</th>"
+                 "<th>OS</th><th>Source</th></tr></thead><tbody>")
+        for c in comps:
+            H.append(f"<tr><td>{e(c.get('fqdn'))}</td><td>{e(c.get('netbios'))}</td>"
+                     f"<td>{e(c.get('domain'))}</td><td>{e(c.get('os'))}</td>"
+                     f"<td>{e(', '.join(c.get('sources') or []))}</td></tr>")
+        H.append("</tbody></table>")
+    accts = ident.get("accounts", [])
+    if accts:
+        H.append(f"<h3>Discovered accounts ({len(accts)})</h3>")
+        H.append("<table><thead><tr><th>Account</th><th>Domain</th><th>RID</th>"
+                 "<th>Flags</th><th>Source</th></tr></thead><tbody>")
+        for a in accts:
+            flags = ", ".join(a.get("flags") or []) or "—"
+            H.append(f"<tr><td>{e(a.get('username'))}</td><td>{e(a.get('domain'))}</td>"
+                     f"<td>{e(a.get('rid') or '')}</td><td>{e(flags)}</td>"
+                     f"<td>{e(', '.join(a.get('sources') or []))}</td></tr>")
+        H.append("</tbody></table>")
+    H.append("</section>")
+
+
 def _render_findings(L: list[str], findings: list[dict]) -> None:
     L.append("## Findings")
     if not findings:
@@ -311,6 +349,52 @@ def _render_findings(L: list[str], findings: list[dict]) -> None:
             shown = ", ".join(refs[:12]) + (f" (+{len(refs) - 12} more)" if len(refs) > 12 else "")
             L.append(f"- References: {shown}")
         L.append("")
+
+
+def _identity_lines(domain: dict) -> str:
+    bits = []
+    if domain.get("forest_root"):
+        bits.append(f"forest root `{domain['forest_root']}`")
+    if domain.get("functional_level"):
+        bits.append(f"functional level {domain['functional_level']}")
+    if domain.get("dcs"):
+        bits.append("DC(s): " + ", ".join(domain["dcs"]))
+    return "; ".join(bits)
+
+
+def _render_identity(L: list[str], ident: dict | None) -> None:
+    if not ident or not (ident.get("domains") or ident.get("accounts")):
+        return
+    L.append("## Identity (Active Directory)")
+    for d in ident.get("domains", []):
+        name = d.get("domain") or "(unidentified domain)"
+        meta = _identity_lines(d)
+        L.append(f"- **{name}**" + (f" — {meta}" if meta else ""))
+    comps = ident.get("computers", [])
+    if comps:
+        L.append("")
+        L.append(f"### Windows hosts ({len(comps)})")
+        L.append("")
+        L.append("| Host | NetBIOS | Domain | OS | Source |")
+        L.append("|---|---|---|---|---|")
+        for c in comps:
+            L.append(
+                f"| {c.get('fqdn') or ''} | {c.get('netbios') or ''} | "
+                f"{c.get('domain') or ''} | {c.get('os') or ''} | "
+                f"{', '.join(c.get('sources') or [])} |")
+    accts = ident.get("accounts", [])
+    if accts:
+        L.append("")
+        L.append(f"### Discovered accounts ({len(accts)})")
+        L.append("")
+        L.append("| Account | Domain | RID | Flags | Source |")
+        L.append("|---|---|---|---|---|")
+        for a in accts:
+            L.append(
+                f"| {a['username']} | {a.get('domain') or ''} | {a.get('rid') or ''} | "
+                f"{', '.join(a.get('flags') or []) or '—'} | "
+                f"{', '.join(a.get('sources') or [])} |")
+    L.append("")
 
 
 def _render_diff(L: list[str], diff: dict | None) -> None:

@@ -1,0 +1,45 @@
+name: Publish to PyPI
+
+# Builds the sdist + wheel and publishes to PyPI on a version tag, using PyPI
+# Trusted Publishing (OIDC) — no API token is stored anywhere. Guarded so it only
+# publishes from the PUBLIC repo (the one registered as the trusted publisher);
+# the same file is harmless in the private dev mirror, where the guard skips it.
+#
+# One-time setup on pypi.org (project "icepick-scanner"): add a trusted publisher
+#   Owner: Zetascrub   Repository: Icepick
+#   Workflow: publish.yml   Environment: pypi
+# (use PyPI's "pending publisher" form the first time, before the project exists).
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    if: github.repository == 'Zetascrub/Icepick'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    if: github.repository == 'Zetascrub/Icepick'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write          # required for Trusted Publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

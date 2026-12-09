@@ -15,7 +15,15 @@ from pathlib import Path
 
 import yaml
 
-from icepick import __codename__, __version__, checks, tools, verify, webrecon
+from icepick import (
+    __codename__,
+    __version__,
+    checks,
+    kerberos,
+    tools,
+    verify,
+    webrecon,
+)
 from icepick.config import PROFILES, AssessmentConfig
 from icepick.contract import Dependency, Emit, ModuleContext
 from icepick.export import write_exports
@@ -414,6 +422,8 @@ def _execute_check_job(ws: Workspace, run_id: str, nmap_ver: str, o: dict, spec,
         "check_id": spec.id, "title": spec.title, "active": spec.active,
         "tool": tool, "detail": r.get("detail", r.get("scripts", [])),
         "verdict": r["verdict"], "output": r["output"], "execution_id": ex.id}
+    if r.get("identity"):                       # compact AD identity facts (v0.7)
+        result["identity"] = r["identity"]
     return ex, (o["key"], result)
 
 
@@ -777,10 +787,94 @@ def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
     return view
 
 
+_KRB_SERVICES = ("kerberos-sec", "kerberos", "kpasswd5", "kpasswd")
+
+
+def _realms_from_view(view: dict) -> list[str]:
+    """Uppercased Kerberos realms from the identity model (learned in the LDAP pass)."""
+    return sorted({d["domain"].upper()
+                   for d in (view.get("identity") or {}).get("domains", [])
+                   if d.get("domain")})
+
+
+def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
+                          userlist: str | None = None, emit: Emit | None = None,
+                          cancel: threading.Event | None = None) -> dict:
+    """Second wave: on hosts exposing Kerberos (88), enumerate which candidate
+    accounts exist via a no-pre-auth AS-REQ — read-only, no password sent, so no
+    lockout — and flag AS-REP-roastable ones. Needs the realm, which the identity
+    model learned from the LDAP pass, so it runs after service checks."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    realms = _realms_from_view(view)
+    krb_obs: dict[str, dict] = {}                 # one kerberos obs per host
+    for o in store.select(None, None, open_only=True):
+        if (o.get("service") or "").lower() in _KRB_SERVICES or o["port"] == 88:
+            krb_obs.setdefault(o["asset"], o)
+    users = kerberos.load_userlist(userlist)
+    if not realms or not krb_obs or not users:
+        return view
+
+    emit({"type": "phase", "phase": f"kerberos AS-REQ probe ({len(users)} principals)"})
+    run_id = _make_run_id(store)
+    store.snapshot_history()
+    executions: list[Execution] = []
+    results: list[tuple[str, dict]] = []
+    for host, o in krb_obs.items():
+        if cancel.is_set():
+            break
+        for realm in realms:
+            started = _now()
+            accounts = kerberos.enumerate_users(host, realm, users)
+            names = [a["username"] for a in accounts]
+            roastable = [a["username"] for a in accounts
+                         if "asrep_roastable" in a["flags"]]
+            raw = json.dumps({"host": host, "realm": realm,
+                              "accounts": accounts}, indent=2).encode()
+            rel, sha = ws.write_evidence(
+                "kerberos", f"krb-userenum-{_slug(host)}-{_slug(realm)}-{run_id}.json", raw)
+            ex = Execution(
+                id=f"kerberos-{_slug(host)}-{_slug(realm)}-{run_id}", module="kerberos",
+                tool="icepick-kerberos", tool_version=__version__,
+                argv=["(native)", f"as-req krbtgt/{realm}", f"users={len(users)}"],
+                started_at=started, ended_at=_now(), exit_code=0, status="completed",
+                stdout_sha256=sha, raw_outputs=[{"path": rel, "sha256": sha}])
+            executions.append(ex)
+            emit({"type": "check", "asset": host, "port": o["port"],
+                  "check": "kerberos_userenum", "active": False,
+                  "verdict": "confirmed" if names else "inconclusive"})
+            if not names:
+                continue
+            results.append((o["key"], {
+                "check_id": "kerberos_userenum", "active": False,
+                "title": f"Kerberos accounts discovered in {realm} ({len(names)})",
+                "tool": "icepick-kerberos", "detail": names[:50], "verdict": "confirmed",
+                "output": ", ".join(names[:50]), "execution_id": ex.id,
+                "identity": {"domain": realm.lower(), "naming_contexts": [],
+                             "accounts": accounts}}))
+            if roastable:
+                results.append((o["key"], {
+                    "check_id": "kerberos_asrep", "active": False,
+                    "title": f"AS-REP-roastable account(s): {', '.join(roastable)}",
+                    "tool": "icepick-kerberos", "detail": roastable, "verdict": "confirmed",
+                    "output": ", ".join(roastable), "execution_id": ex.id}))
+
+    store.record_checks_run(run_id, results, executions, confirm=False)
+    view = store.current_view()
+    write_exports(ws, view)
+    users_found = sum(len(r["detail"]) for _, r in results
+                      if r["check_id"] == "kerberos_userenum")
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root),
+          "kerberos_users": users_found})
+    return view
+
+
 def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
              gentle: bool = False, web: bool = True, do_checks: bool = True,
              followup: bool = True, research: bool = True, smb_spider: bool = True,
-             db_loot: bool = True,
+             db_loot: bool = True, kerberos_enum: bool = True,
              emit: Emit | None = None, cancel: threading.Event | None = None) -> dict:
     """Auto-launch per-service deep enumeration on an existing assessment.
 
@@ -805,6 +899,9 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
          lambda: run_smb_spider(ref, runs_dir, emit=emit, cancel=cancel)),
         ("db loot", do_checks and db_loot,
          lambda: run_db_loot(ref, runs_dir, emit=emit, cancel=cancel)),
+        # After checks: the identity model now has the realm from the LDAP pass.
+        ("kerberos user-enum", do_checks and kerberos_enum,
+         lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
     ):
         if not enabled or cancel.is_set():
             continue

@@ -3,6 +3,40 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.7.0] — "Breadth" — 2026-12-09
+
+**Theme: Breadth.** Wider unauthenticated reach — an Active Directory identity
+model and native service enumerators — plus the groundwork for authenticated
+enumeration and a frictionless install. All read-only enumerators validated live
+against GOAD-Light and Metasploitable. No-gos locked: no C2/implants/persistence,
+no detection evasion, no exploitation/weaponization.
+
+### Added
+- **Active Directory identity model** (`identity.py`): consolidates domain,
+  forest/functional level, DCs, naming contexts, discovered accounts (with
+  `disabled` / `asrep_roastable` flags) and a Windows-host inventory into an
+  "Identity (Active Directory)" section in `report.html` / `summary.md`.
+- **Native Kerberos pre-auth enumeration** (`kerberos.py`, no external tools): a
+  hand-rolled AS-REQ probes principals to enumerate valid users and *detect*
+  AS-REP-roastable accounts — no password sent, no lockout. Realm taken from the
+  identity model; ships a service-general `ad-users.lst`. SecLists username
+  shortlists are used automatically when present.
+- **NTLM identity disclosure** (`rdp-ntlm-info`, `ms-sql-ntlm-info`): recovers the
+  AD/DNS domain, forest, computer FQDN and OS build from the NTLM challenge —
+  works even against NLA-hardened hosts.
+- **RPC service enumeration** (`rpcinfo`): full RPC program inventory.
+- **Credential foundation** (`credentials.py`, `icepick creds`): operator
+  credentials from a gitignored secret file (`secret_env` env resolution) and/or
+  `--cred` CLI flags; the secret is redacted everywhere it could leak and never
+  written to evidence or logs. (Authenticated enumerators land in a later 0.7.x.)
+
+### Changed
+- **Distribution renamed to `icepick-scanner`** on PyPI (the CLI command stays
+  `icepick`). Install with `pipx install icepick-scanner`.
+- **Token-free releases**: a GitHub Actions workflow publishes to PyPI via Trusted
+  Publishing (OIDC) on a version tag.
+- `icepick doctor` now reports SecLists availability.
+
 ## [0.6.0] — "Ground Truth" — 2026-12-09
 
 **Theme: Depth — Confirm.** Fewer unverified hints: every finding is either

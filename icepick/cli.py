@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_check(args)
     if args.command == "import":
         return _cmd_import(args)
+    if args.command == "creds":
+        return _cmd_creds(args)
     return _cmd_wizard()
 
 
@@ -100,6 +102,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "deep enumeration (web recon + service checks)"))
 
     sub.add_parser("doctor", help="report external tool availability")
+
+    c = sub.add_parser("creds", help="load and list configured credentials "
+                       "(secrets redacted) — verifies your credential config")
+    c.add_argument("--creds-file", default=None,
+                   help="YAML secret file (gitignored); entries may use secret_env")
+    c.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
+                   help="inline credential (repeatable); secret is visible in shell "
+                        "history/ps — prefer --creds-file")
 
     r = sub.add_parser("recheck", help="re-run a saved assessment and diff it")
     r.add_argument("assessment", help="assessment id or directory")
@@ -231,6 +241,36 @@ def _cmd_doctor() -> int:
             console.print(f"  [green]OK[/green]   {name}")
         else:
             console.print(f"  [yellow]opt[/yellow]  {name} — not found (that check is skipped)")
+    # Optional wordlists: SecLists widens username / content-discovery lists when
+    # present; its absence only means the smaller bundled lists are used.
+    from icepick import kerberos
+    sl = kerberos.seclists_userlist() or tools._discovery_wordlist_file()
+    console.print("[dim]wordlists:[/dim]")
+    if sl:
+        console.print(f"  [green]OK[/green]   SecLists detected ({sl})")
+    else:
+        console.print("  [yellow]opt[/yellow]  SecLists not found — `apt install seclists` "
+                      "(or git clone) for larger username / content lists")
+    return 0
+
+
+def _cmd_creds(args) -> int:
+    from icepick.credentials import load_credentials
+    try:
+        creds, warnings = load_credentials(args.creds_file, args.cred)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Credential error:[/red] {exc}")
+        return 2
+    for w in dict.fromkeys(warnings):                # de-dup, keep order
+        console.print(f"[yellow]warn[/yellow] {w}")
+    if not creds:
+        console.print("No credentials configured. Use --creds-file or --cred.")
+        return 0
+    console.print("[bold]Configured credentials[/bold] [dim](secrets redacted)[/dim]:")
+    for c in creds.items:
+        state = "[green]secret set[/green]" if c.secret else "[red]secret MISSING[/red]"
+        console.print(f"  [cyan]{c.service}[/cyan]  {c.principal}  {state}  "
+                      f"[dim]({c.source})[/dim]")
     return 0
 
 

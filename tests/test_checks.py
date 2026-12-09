@@ -225,3 +225,18 @@ def test_memcached_unauth_confirms_on_stats():
         == "confirmed"
     assert checks.decide(chk, {"memcached-info": "ERROR: authentication required"}) \
         == "inconclusive"
+
+
+def test_rpc_enum_selected_for_rpcbind_and_decides():
+    from icepick import checks
+    ids = {c.id for c in checks.select_checks("rpcbind", 111, confirm=False)}
+    assert "rpc_enum" in ids and "nfs_exports" in ids
+    rpc = next(c for c in checks.CHECKS if c.id == "rpc_enum")
+    # Real rpcinfo output (Metasploitable) -> confirmed (nfs/mountd registered).
+    real = {"rpcinfo": "program version port/proto service\n"
+            "100000 2 111/tcp rpcbind\n100003 2,3,4 2049/tcp nfs\n"
+            "100005 1,2,3 43475/tcp mountd\n100024 1 38021/tcp status"}
+    assert checks.decide(rpc, real) == "confirmed"
+    # Bare portmapper with nothing else registered -> inconclusive.
+    bare = {"rpcinfo": "program version port/proto service\n100000 2 111/tcp rpcbind"}
+    assert checks.decide(rpc, bare) == "inconclusive"
