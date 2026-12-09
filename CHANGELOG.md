@@ -3,6 +3,14 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.8.1] — "Credentials" — 2026-12-09
+
+### Added
+- **Credential auto-escalation**: an unauthenticated `--deep` run that *discovers* a
+  valid credential (e.g. the `default_creds` sweep confirming `mssql sa:…`, or an empty
+  MySQL root password) now harvests it and runs the authenticated AD/SMB/kerberoast wave
+  with it, reusing it against every service found — no operator `--creds-file` required.
+
 ## [0.8.0] — "Credentials" — 2026-12-09
 
 **Theme: Credentials.** Operator-supplied credentials drive authenticated, read-only

@@ -14,6 +14,7 @@ access. No spraying, no guessing — a credential is used, not discovered.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass, field
 
@@ -123,6 +124,46 @@ def _parse_cli_cred(spec: str) -> Credential:
         raise ValueError(f"bad --cred {spec!r}; expected SERVICE:USER:SECRET")
     domain, username = _split_principal(user_part)
     return Credential(service.lower(), username, secret, domain, "cli")
+
+
+# "proto user:pass" (optionally trailed by "(admin)") from a discovered-cred check.
+_DISCOVER_RE = re.compile(r"^\S+\s+([^:\s]+):(.*?)(?:\s*\([^)]*\))?\s*$")
+
+
+def _creds_from_check(cid: str, check: dict) -> list[Credential]:
+    """Credentials a confirmed check revealed about the *target* (e.g. a default-
+    credentials sweep). Service "*" so they are reuse-tested against every service."""
+    found: list[Credential] = []
+    if cid == "default_creds":
+        for d in check.get("detail") or []:
+            m = _DISCOVER_RE.match(str(d).strip())
+            if m:
+                pw = "" if m.group(2) == "<blank>" else m.group(2)
+                found.append(Credential("*", m.group(1), pw,
+                                        source=f"discovered:{cid}"))
+    elif cid == "mysql_empty_password":
+        found.append(Credential("*", "root", "", source=f"discovered:{cid}"))
+    return found
+
+
+def harvest_from_view(view: dict) -> list[Credential]:
+    """Credentials discovered by an (unauthenticated) run — from confirmed default/
+    weak-credential checks — so the engine can escalate to authenticated enumeration
+    and reuse them against other services. De-duplicated on (username, secret)."""
+    out: list[Credential] = []
+    seen: set[tuple[str, str]] = set()
+    for o in view.get("observations", []):
+        if o.get("state") != "open":
+            continue
+        for c in o.get("checks", []):
+            if c.get("verdict") != "confirmed":
+                continue
+            for cr in _creds_from_check(c.get("check_id", ""), c):
+                key = (cr.username.lower(), cr.secret)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(cr)
+    return out
 
 
 def load_credentials(creds_file: str | None = None,

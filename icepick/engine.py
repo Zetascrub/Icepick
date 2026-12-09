@@ -30,7 +30,7 @@ from icepick import (
 )
 from icepick.config import PROFILES, AssessmentConfig
 from icepick.contract import Dependency, Emit, ModuleContext
-from icepick.credentials import Credentials
+from icepick.credentials import Credentials, harvest_from_view
 from icepick.export import write_exports
 from icepick.model import VERIFICATION_STATES, Execution, ScanResult
 from icepick.nmap import NmapServiceEnum, nmap_version
@@ -889,6 +889,15 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
 _AD_CRED_SERVICES = ("smb", "ldap", "ad", "cifs", "microsoft-ds", "*")
 
 
+def _authed_creds(credentials: Credentials | None, view: dict) -> list:
+    """Operator-supplied credentials plus any the run itself discovered (auto-
+    escalation), filtered to those usable for AD/SMB authenticated enumeration.
+    Discovered creds carry service "*", so they are reuse-tested everywhere."""
+    items = list(credentials.items) if credentials else []
+    items += harvest_from_view(view)
+    return [c for c in items if c.service in _AD_CRED_SERVICES]
+
+
 def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
                        credentials: Credentials | None = None,
                        emit: Emit | None = None,
@@ -901,10 +910,13 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
     cancel = cancel or threading.Event()
     ws, store, _ = _load(ref, runs_dir)
     view = store.current_view()
-    creds = [c for c in (credentials.items if credentials else [])
-             if c.service in _AD_CRED_SERVICES]
+    creds = _authed_creds(credentials, view)
     if not creds or not ad_enum.available():
         return view
+    discovered = [c for c in creds if c.source.startswith("discovered:")]
+    if discovered:
+        emit({"type": "warn", "message": f"escalating: {len(discovered)} credential(s) "
+              "discovered this run will be reused against authenticated services"})
     smb_obs: dict[str, dict] = {}
     for o in store.select(None, None, open_only=True):
         if o["port"] == 445 or (o.get("service") or "").lower() in ("microsoft-ds", "smb"):
@@ -976,8 +988,7 @@ def run_smb_authed_enum(ref: str, runs_dir: str = "runs",
     cancel = cancel or threading.Event()
     ws, store, _ = _load(ref, runs_dir)
     view = store.current_view()
-    creds = [c for c in (credentials.items if credentials else [])
-             if c.service in _AD_CRED_SERVICES]
+    creds = _authed_creds(credentials, view)
     if not creds or not smb_enum.available():
         return view
     smb_obs: dict[str, dict] = {}
@@ -1061,8 +1072,7 @@ def run_cred_tools(ref: str, runs_dir: str = "runs",
     cancel = cancel or threading.Event()
     ws, store, _ = _load(ref, runs_dir)
     view = store.current_view()
-    creds = [c for c in (credentials.items if credentials else [])
-             if c.service in _AD_CRED_SERVICES]
+    creds = _authed_creds(credentials, view)
     realms = _realms_from_view(view)
     if not creds or not realms or not kali_tools.kerberoast_available():
         return view
@@ -1155,13 +1165,13 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
         ("kerberos user-enum", do_checks and kerberos_enum,
          lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
         # Credentialed wave: only when the operator supplied a credential.
-        ("AD authed enum", do_checks and bool(credentials),
+        ("AD authed enum", do_checks,
          lambda: run_ad_authed_enum(ref, runs_dir, credentials=credentials,
                                     emit=emit, cancel=cancel)),
-        ("SMB authed enum", do_checks and bool(credentials),
+        ("SMB authed enum", do_checks,
          lambda: run_smb_authed_enum(ref, runs_dir, credentials=credentials,
                                      emit=emit, cancel=cancel)),
-        ("kerberoast", do_checks and bool(credentials),
+        ("kerberoast", do_checks,
          lambda: run_cred_tools(ref, runs_dir, credentials=credentials,
                                 emit=emit, cancel=cancel)),
     ):

@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.6 — _Ground Truth_**
+> **v0.8.1 — _Credentials_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible

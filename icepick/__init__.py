@@ -1,7 +1,7 @@
 """IcePick — a scope-first, evidence-rich security-testing orchestrator."""
 from __future__ import annotations
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 __codename__ = "Credentials"
 
 # Bumped when parsing/normalisation changes in a way that affects exported
