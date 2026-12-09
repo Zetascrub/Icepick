@@ -3,6 +3,19 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.7.1] — 2026-12-09
+
+### Added
+- **Scan profiles**: `safe` (default, balanced), `thorough` (maximum version
+  detection), and `gentle` (polite `-T2` timing — including a slowed discovery
+  phase — for fragile or rate-limited hosts). All non-intrusive: no NSE attack
+  scripts, no evasion, no OS detection.
+- **Friendlier wizard**: a numbered **Ports** menu (`top-100` / `top-1000` / `all`
+  / custom) and a **Profile** menu listing each profile's description (skipped when
+  only one exists).
+- **New `top-1000` port keyword** (matches `nmap --top-ports 1000`), accepted by the
+  wizard and `--ports`.
+
 ## [0.7.0] — "Breadth" — 2026-12-09
 
 **Theme: Breadth.** Wider unauthenticated reach — an Active Directory identity

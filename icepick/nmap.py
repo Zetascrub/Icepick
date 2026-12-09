@@ -128,8 +128,10 @@ class NmapServiceEnum:
             # --min-rate/--max-retries push probes through filtered hosts so slow
             # IoT devices don't burn the whole --host-timeout before any port is
             # found; the connect scan (-sT) still confirms each open port with a
-            # full handshake, so a forced rate can't invent one.
-            flags = ["-sT", "-T4", "--min-rate", "1000", "--max-retries", "2"]
+            # full handshake, so a forced rate can't invent one. A profile may
+            # override this (e.g. "gentle" drops the forced rate).
+            flags = list(ctx.discover_args) or [
+                "-sT", "-T4", "--min-rate", "1000", "--max-retries", "2"]
         else:
             flags = list(ctx.profile_args)
             if ctx.udp_ports:

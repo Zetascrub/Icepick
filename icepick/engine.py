@@ -163,6 +163,7 @@ def _run_capabilities(config: AssessmentConfig, targets: list[str], ports_spec: 
     messages: list[str] = []
     status = "completed"
     profile_args = list(PROFILES[config.profile]["nmap_args"])
+    discover_args = list(PROFILES[config.profile].get("discover_args", []))
     udp_ports = config.udp_port_spec()
     if udp_ports and not _is_root():
         emit({"type": "warn", "message":
@@ -179,7 +180,8 @@ def _run_capabilities(config: AssessmentConfig, targets: list[str], ports_spec: 
             assessment_id=ws.root.name, targets=targets, profile=config.profile,
             profile_args=profile_args, ports=ports_spec,
             host_timeout=config.limits.host_timeout, workspace=ws,
-            emit=emit, run_id=run_id, udp_ports=udp_ports, cancel=cancel)
+            emit=emit, run_id=run_id, udp_ports=udp_ports, cancel=cancel,
+            discover_args=discover_args)
         mod_result = module.run(ctx)
         executions.extend(mod_result.executions)
         # shortcut: assets are concatenated, not merged by address, so two

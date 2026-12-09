@@ -22,6 +22,13 @@ def test_top_100_ports():
     assert 80 in _cfg().port_list()
 
 
+@pytest.mark.parametrize("spec", ["top-1000", "top1000"])
+def test_top_1000_ports(spec):
+    ports = _cfg(ports=spec).port_list()
+    assert len(ports) == 1000 == len(set(ports))
+    assert {80, 443, 3389, 8080, 49152} <= set(ports)   # spans low + high ports
+
+
 def test_port_spec_parsing():
     assert _cfg(ports="22,80,8000-8002").port_list() == [22, 80, 8000, 8001, 8002]
 
@@ -35,6 +42,18 @@ def test_bad_ports_rejected(ports):
 def test_blank_ports_default_to_top_100():
     # An empty spec falls back to the top-100 default rather than erroring.
     assert _cfg(ports="").port_list() == _cfg(ports="top-100").port_list()
+
+
+def test_profiles_are_non_intrusive():
+    from icepick.config import PROFILES
+    assert {"safe", "thorough", "gentle"} <= set(PROFILES)
+    for p in PROFILES.values():
+        assert p["nmap_args"][0] == "-sT"          # connect scan, no raw sockets/root
+        assert not any(a in ("-A", "-O") or a.startswith("--script")
+                       for a in p["nmap_args"])     # no OS detection, no NSE scripts
+    _cfg(profile="thorough").validate()
+    _cfg(profile="gentle").validate()
+    assert PROFILES["gentle"]["discover_args"]      # gentle slows phase-1 discovery too
 
 
 def test_unknown_profile_rejected():

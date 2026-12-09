@@ -71,7 +71,7 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--name", help="assessment name")
     s.add_argument("--profile", default=None, choices=sorted(PROFILES))
     s.add_argument("--ports", default=None,
-                   help="port spec, 'top-100', or 'all' (full 1-65535 sweep)")
+                   help="port spec, 'top-100', 'top-1000', or 'all' (full 1-65535 sweep)")
     s.add_argument("--udp", action="store_true",
                    help="also sweep common UDP ports (needs root for nmap -sU)")
     s.add_argument("--output", default=None, help="output directory")
@@ -274,6 +274,40 @@ def _cmd_creds(args) -> int:
     return 0
 
 
+def _ask_profile() -> str:
+    names = sorted(PROFILES)
+    if len(names) == 1:                 # don't ask a one-option question
+        console.print(f"Profile: [cyan]{names[0]}[/cyan] "
+                      f"[dim]— {PROFILES[names[0]]['description']}[/dim]")
+        return names[0]
+    default = "safe" if "safe" in names else names[0]
+    console.print("[bold]Profile[/bold]:")
+    for n in names:
+        console.print(f"  [cyan]{n}[/cyan] [dim]— {PROFILES[n]['description']}[/dim]")
+    return Prompt.ask("Choose profile", choices=names, default=default)
+
+
+_PORT_PRESETS = [
+    ("top-100", "100 most common ports — fast (default)"),
+    ("top-1000", "1000 most common ports — broader, nmap's default set"),
+    ("all", "all 65535 ports — thorough but slow"),
+    ("custom", "enter your own, e.g. 22,80,443,8000-8100"),
+]
+
+
+def _ask_ports() -> str:
+    console.print("[bold]Ports[/bold]:")
+    for i, (val, desc) in enumerate(_PORT_PRESETS, 1):
+        console.print(f"  [cyan]{i}[/cyan]) {val:<9}[dim]{desc}[/dim]")
+    choice = Prompt.ask("Choose ports",
+                        choices=[str(i) for i in range(1, len(_PORT_PRESETS) + 1)],
+                        default="1")
+    val = _PORT_PRESETS[int(choice) - 1][0]
+    if val == "custom":
+        return Prompt.ask("  Enter port spec", default="top-100")
+    return val
+
+
 def _cmd_wizard() -> int:
     console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} — {__codename__}")
     console.print("[dim]Interactive assessment setup. Ctrl-C to abort.[/dim]\n")
@@ -286,8 +320,8 @@ def _cmd_wizard() -> int:
         else:
             raw = Prompt.ask("Targets (comma or space separated)")
             targets = [t for t in raw.replace(",", " ").split() if t]
-        profile = Prompt.ask("Profile", choices=sorted(PROFILES), default="safe")
-        ports = Prompt.ask("Ports", default="top-100")
+        profile = _ask_profile()
+        ports = _ask_ports()
         cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
                                profile=profile, ports=ports)
         cfg.validate()

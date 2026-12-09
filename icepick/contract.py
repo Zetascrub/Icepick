@@ -40,6 +40,7 @@ class ModuleContext:
     emit: Emit
     run_id: str = "r1"     # unique per run; keeps rechecks' evidence distinct
     udp_ports: str = ""    # top UDP ports to add with -sU (root only); "" = off
+    discover_args: list[str] = field(default_factory=list)  # phase-1 override; [] = default
     cancel: threading.Event = field(default_factory=threading.Event)
 
 
