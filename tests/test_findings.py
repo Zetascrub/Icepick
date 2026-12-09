@@ -1,5 +1,6 @@
 """Rule-based correlation & consolidation (design §4.3, §8)."""
-from icepick.findings import build_findings
+from icepick import findings
+from icepick.findings import _corroborating_signals, build_findings
 
 
 def _obs(asset, port, service, product=None, version=None,
@@ -28,6 +29,40 @@ def test_confirmed_check_becomes_finding():
     assert f.severity == "critical" and f.verification == "confirmed"
     assert f.affected[0]["detail"] == "VULNERABLE: backdoor"
     assert "check.smtp_user_enum" not in fs      # inconclusive is not surfaced
+
+
+def test_nuclei_finding_rolls_up_to_max_hit_severity():
+    # nuclei's default is medium, but its `detail` carries per-hit severities;
+    # a `high` must lift the finding, not hide inside a medium.
+    obs = _obs("10.0.0.1", 445, "http", verification="confirmed")
+    obs["checks"] = [
+        {"check_id": "nuclei", "title": "nuclei scan", "verdict": "confirmed",
+         "output": "high: smb-anonymous-access", "detail": ["low", "high", "low"]},
+    ]
+    assert _by_rule(build_findings([obs]))["check.nuclei"].severity == "high"
+
+
+def test_nuclei_severity_survives_consolidation_across_hosts():
+    # GOAD case: a low-only host and a high host merge into one nuclei finding;
+    # the finding must take the high, not whichever host came first.
+    low = _obs("10.0.0.1", 5986, "https", verification="confirmed")
+    low["checks"] = [{"check_id": "nuclei", "title": "nuclei scan",
+                      "verdict": "confirmed", "output": "low", "detail": ["low"]}]
+    high = _obs("10.0.0.2", 80, "http", verification="confirmed")
+    high["checks"] = [{"check_id": "nuclei", "title": "nuclei scan",
+                       "verdict": "confirmed", "output": "high", "detail": ["high"]}]
+    f = _by_rule(build_findings([low, high]))["check.nuclei"]
+    assert f.severity == "high" and len(f.affected) == 2
+
+
+def test_rollup_ignores_non_severity_detail():
+    # a check whose detail holds share names / paths keeps its base severity.
+    obs = _obs("10.0.0.1", 445, "netbios-ssn", verification="confirmed")
+    obs["checks"] = [
+        {"check_id": "smb_enum", "title": "SMB OS / shares", "verdict": "confirmed",
+         "output": "", "detail": ["ADMIN$", "C$", "high-value-share"]},
+    ]
+    assert _by_rule(build_findings([obs]))["check.smb_enum"].severity == "low"  # base
 
 
 def test_rerun_check_does_not_double_count_host():
@@ -122,3 +157,34 @@ def test_tomcat_coyote_version_not_flagged_legacy():
 
 def test_closed_observations_ignored():
     assert build_findings([_obs("10.0.0.1", 23, "telnet", state="closed")]) == []
+
+
+def test_corroborating_signals_lists_only_confirmed_deduped():
+    obs = {"checks": [
+        {"check_id": "redis_unauth", "verdict": "confirmed"},
+        {"check_id": "redis_unauth", "verdict": "confirmed"},   # dup -> once
+        {"check_id": "nuclei", "verdict": "inconclusive"},      # not confirmed
+    ]}
+    assert _corroborating_signals(obs) == ["redis_unauth"]
+
+
+def test_cve_hint_notes_corroboration_vs_manual_verification(monkeypatch):
+    # v0.6 epic 2: a CVE hint's confidence must be honest and auditable.
+    def fake_cves(obs):
+        if obs["service"] == "redis":
+            v = obs.get("version")
+            return [{"severity": "high", "title": f"Redis issue {v}",
+                     "recommendation": "patch", "signature": f"redis {v}",
+                     "detail": "CVE-TEST", "references": ["CVE-TEST"]}]
+        return []
+    monkeypatch.setattr(findings.cve, "observation_cves", fake_cves)
+
+    corro = _obs("10.0.0.1", 6379, "redis", "redis", "5.0", verification="confirmed")
+    corro["checks"] = [{"check_id": "redis_unauth", "verdict": "confirmed"}]
+    uncorro = _obs("10.0.0.2", 6379, "redis", "redis", "4.0")   # different version, no checks
+
+    by_sig = {f.signature: f for f in build_findings([corro, uncorro])
+              if f.rule_id == "cve.version"}
+    assert "redis_unauth" in by_sig["redis 5.0"].notes[0]        # corroborator named
+    assert "Corroborated" in by_sig["redis 5.0"].notes[0]
+    assert "manual verification" in by_sig["redis 4.0"].notes[0].lower()

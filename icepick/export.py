@@ -230,6 +230,8 @@ def render_html(data: dict) -> str:
                      f'<span class="v-{e(ver)}">[{e(ver)}]</span>{det}</li>')
         H.append("</ul>")
         H.append(f'<div class="sub"><b>Remediation:</b> {e(f.get("remediation"))}</div>')
+        for note in f.get("notes") or []:
+            H.append(f'<div class="sub"><b>Note:</b> {e(note)}</div>')
         refs = f.get("references") or []
         if refs:
             shown = ", ".join(e(r) for r in refs[:12])
@@ -302,6 +304,8 @@ def _render_findings(L: list[str], findings: list[dict]) -> None:
                      f"({a['service']}{' — ' + pv if pv else ''})"
                      f" [{a.get('verification', 'not_verified')}]{det}")
         L.append(f"- Remediation: {f['remediation']}")
+        for note in f.get("notes") or []:
+            L.append(f"- Note: {note}")
         refs = f.get("references") or []
         if refs:
             shown = ", ".join(refs[:12]) + (f" (+{len(refs) - 12} more)" if len(refs) > 12 else "")

@@ -1,7 +1,7 @@
 """Offline version→CVE matching against a bundled NVD catalog (v0.5 deepen).
 
 Reads the product + version a service advertises (nmap CPE/product, HTTP Server
-header, SSH banner) and matches it against ``data/nvd_catalog.db`` — version
+header, SSH banner) and matches it against ``icepick/data/nvd_catalog.db`` — version
 ranges distilled from the NVD 2.0 feed. Deliberately declarative and offline:
 no code execution, no live API dependency at match time (``import nvd`` refreshes
 the catalog separately).
@@ -22,7 +22,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-_DEFAULT_DB = str(Path(__file__).resolve().parents[1] / "data" / "nvd_catalog.db")
+_DEFAULT_DB = str(Path(__file__).resolve().parent / "data" / "nvd_catalog.db")
 NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
 # Products CVE-bearing services commonly expose; the default `import nvd` set.

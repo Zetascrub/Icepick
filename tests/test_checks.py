@@ -186,6 +186,37 @@ def test_redis_unauth_confirms_on_info_dump():
         == "inconclusive"
 
 
+def test_smb_signing_is_safe_and_confirms_only_when_not_required():
+    chk = next(c for c in checks.CHECKS if c.id == "smb_signing")
+    assert not chk.active and "microsoft-ds" in chk.services
+    assert chk.id in {c.id for c in checks.select_checks("microsoft-ds", 445, confirm=False)}
+    # Server reports signing is not enforced -> relay enabler -> confirmed.
+    assert checks.decide(chk, {"smb2-security-mode":
+                               "Message signing enabled but not required"}) == "confirmed"
+    assert checks.decide(chk, {"smb-security-mode":
+                               "Message signing disabled (dangerous, but default)"}) == "confirmed"
+    # Hardened host / DC default enforces signing -> no marker -> inconclusive.
+    assert checks.decide(chk, {"smb2-security-mode":
+                               "Message signing enabled and required"}) == "inconclusive"
+
+
+def test_ldap_anon_is_safe_bounded_and_confirms_only_on_directory_objects():
+    chk = next(c for c in checks.CHECKS if c.id == "ldap_anon")
+    assert not chk.active and "ldap" in chk.services
+    assert chk.id in {c.id for c in checks.select_checks("ldap", 389, confirm=False)}
+    # The search is bounded so an open DC can't be dumped wholesale.
+    assert "ldap.maxobjects=50" in checks.build_argv("h", 389, chk)
+    # Anonymous bind returning account objects is the real misconfig -> confirmed.
+    confirmed = {"ldap-search": "dn: CN=Administrator,CN=Users,DC=sevenkingdoms,DC=local\n"
+                 "  sAMAccountName: Administrator"}
+    assert checks.decide(chk, confirmed) == "confirmed"
+    # rootDSE alone reads anonymously by design (hardened DC denies the search) ->
+    # captured as evidence but no account objects -> inconclusive, not a finding.
+    rootdse_only = {"ldap-rootdse": "rootDomainNamingContext: DC=sevenkingdoms,DC=local\n"
+                    "  ldapServiceName: sevenkingdoms.local:kingslanding$@SEVENKINGDOMS.LOCAL"}
+    assert checks.decide(chk, rootdse_only) == "inconclusive"
+
+
 def test_memcached_unauth_confirms_on_stats():
     chk = next(c for c in checks.CHECKS if c.id == "memcached_unauth")
     assert not chk.active and "memcached" in chk.services

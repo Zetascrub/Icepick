@@ -20,9 +20,13 @@ scope.txt
 *.db-shm
 *.db-wal
 # ...but ship the redistributable NVD catalog (public-domain; NOT nessus_catalog.db).
+# It lives inside the package (icepick/data/) so it ships in the wheel/sdist; the
+# exemptions below must re-include the dir before the file (a *.db / data/ ignore
+# can't be overridden on a file whose parent dir stays excluded).
 !data/
 data/*
-!data/nvd_catalog.db
+!icepick/data/
+!icepick/data/nvd_catalog.db
 .env
 .env.*
 !.env.example

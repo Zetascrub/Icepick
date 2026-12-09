@@ -307,7 +307,10 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
     if (web or deep) and ok:
         run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
                  confirm=confirm, gentle=gentle,
-                 emit=(lambda ev: None) if quiet else _deep_emit)
+                 # quiet still streams phase/check/warn lines (via the dashboard's
+                 # plain printer) so an unattended deep run isn't silent for its
+                 # longest phase; the live dashboard owns it when not quiet.
+                 emit=dash.handle if quiet else _deep_emit)
     line = _findings_summary_line(load_view(assessment.output_dir).get("findings", []))
     if line:
         console.print(line)

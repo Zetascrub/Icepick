@@ -32,6 +32,7 @@ class NseCheck:
     active: bool = False           # True => only runs with confirm=True
     brute: bool = False            # seed a small default-cred list, stop at first hit
     udp: bool = False              # probe the port as UDP (-sU; needs root)
+    script_args: str = ""          # extra --script-args (e.g. bound result size)
     markers: tuple[str, ...] = ()  # any (case-insensitive) in output => confirmed
     # "error" is deliberately NOT here: enum scripts (smb-enum-shares) can list
     # real results and still print "ERROR" for one item, which would mask a hit.
@@ -52,6 +53,23 @@ CHECKS: tuple[NseCheck, ...] = (
     NseCheck("smb_enum", ("netbios-ssn", "microsoft-ds", "smb"),
              ("smb-os-discovery", "smb-enum-shares"),
              "SMB OS / shares", markers=("samba", "unix", "sharename")),
+    # Read-only negotiation: confirm only when the server itself reports signing
+    # is not required (the NTLM-relay enabler). "enabled and required" (hardened /
+    # DC default) matches no marker and stays inconclusive.
+    NseCheck("smb_signing", ("netbios-ssn", "microsoft-ds", "smb"),
+             ("smb2-security-mode", "smb-security-mode"),
+             "SMB message signing not required",
+             markers=("enabled but not required", "signing disabled")),
+    # rootDSE (domain/forest/DC identity) always reads anonymously and is captured
+    # as evidence; confirmed only when anonymous bind returns actual directory
+    # objects (sAMAccountName) — the real misconfig. A hardened DC that allows
+    # rootDSE but denies anonymous search matches no marker and stays inconclusive.
+    # maxobjects bounds the search so an open DC can't be dumped wholesale.
+    NseCheck("ldap_anon",
+             ("ldap", "ldaps", "ldapssl", "globalcat", "globalcatldap"),
+             ("ldap-rootdse", "ldap-search"),
+             "Anonymous LDAP directory enumeration",
+             markers=("samaccountname",), script_args="ldap.maxobjects=50"),
     NseCheck("nfs_exports", ("rpcbind", "nfs", "mountd"),
              ("nfs-showmount", "nfs-ls"), "NFS exports", markers=("/",)),
     NseCheck("mysql_empty_password", ("mysql",), ("mysql-empty-password",),
@@ -127,6 +145,8 @@ def build_argv(host: str, port: int, check: NseCheck) -> list[str]:
         argv += ["--script-args",
                  f"userdb={_USERDB},passdb={_PASSDB},brute.firstonly=true,"
                  "brute.retries=1,unpwdb.timelimit=40s"]
+    elif check.script_args:
+        argv += ["--script-args", check.script_args]
     argv += ["-oX", "-", host]
     return argv
 

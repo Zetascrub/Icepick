@@ -231,8 +231,80 @@ def test_mongodb_classify_verdicts():
         == "inconclusive"
 
 
+def test_default_creds_adapter_gating_and_scope(monkeypatch):
+    a = next(x for x in tools.ADAPTERS if x.id == "default_creds")
+    assert a.active                                  # login attempts -> --confirm only
+    assert a.applies("ms-sql-s", 1433) and a.applies("x", 1433)
+    # lockout-prone domain protocols are deliberately out of scope for the sweep
+    assert not a.applies("microsoft-ds", 445)
+    assert not a.applies("ldap", 389)
+    # active: gated out without confirm; selected with confirm (when nxc present)
+    monkeypatch.setattr(tools._Base, "available", lambda self: True)
+    assert "default_creds" not in {x.id for x in tools.select_adapters("ms-sql-s", 1433, False)}
+    assert "default_creds" in {x.id for x in tools.select_adapters("ms-sql-s", 1433, True)}
+
+
+def test_default_creds_confirms_on_nxc_hit(monkeypatch):
+    calls = []
+
+    def fake(argv, timeout, stdin=None):
+        calls.append(argv)
+        pw = argv[argv.index("-p") + 1]
+        if pw == "P@ssw0rd":   # pretend this default works
+            return ("MSSQL 10.0.0.1 1433 HOST [+] dom\\sa:P@ssw0rd (Pwn3d!)", "", 0)
+        return ("MSSQL 10.0.0.1 1433 HOST [-] dom\\sa:" + pw, "", 0)
+
+    monkeypatch.setattr(tools, "_run", fake)
+    a = next(x for x in tools.ADAPTERS if x.id == "default_creds")
+    r = a.run("10.0.0.1", 1433, "ms-sql-s", 60)
+    assert r["verdict"] == "confirmed" and r["active"]
+    assert "P@ssw0rd" in r["output"] and "admin" in r["output"]
+    # stops at the first hit, doesn't try the remaining creds
+    assert len(calls) == 5                       # sa:"" , sa, password, Password1, P@ssw0rd
+    # all-fail -> inconclusive
+    monkeypatch.setattr(tools, "_run", lambda a, t, stdin=None: ("[-] nope", "", 0))
+    assert a.run("10.0.0.1", 1433, "ms-sql-s", 60)["verdict"] == "inconclusive"
+
+
 def test_mongodb_adapter_applies_and_native():
     a = next(x for x in tools.ADAPTERS if x.id == "mongodb_unauth")
     assert a.available() and not a.active          # no external tool, safe/default
     assert a.applies("mongodb", 27017) and a.applies("x", 27018)
     assert not a.applies("http", 80)
+
+
+def test_elasticsearch_classify_verdicts():
+    banner = ('{"name":"n1","cluster_name":"es","version":{"number":"7.10.0"},'
+              '"tagline":"You Know, for Search"}')
+    assert tools._elastic_classify(200, banner)[0] == "confirmed"
+    assert tools._elastic_classify(401, "")[0] == "inconclusive"   # auth enforced
+    assert tools._elastic_classify(0, "")[0] == "inconclusive"     # unreachable
+
+
+def test_elasticsearch_adapter_applies_and_confirms_end_to_end():
+    import http.server
+    import threading
+    a = next(x for x in tools.ADAPTERS if x.id == "elasticsearch_unauth")
+    assert a.available() and not a.active          # no external tool, safe/default
+    assert a.applies("wap-wsp", 9200) and a.applies("elasticsearch", 12345)
+    assert not a.applies("http", 80)
+
+    banner = (b'{"name":"n1","cluster_name":"es","version":{"number":"7.10.0"},'
+              b'"tagline":"You Know, for Search"}')
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(banner)
+
+        def log_message(self, *a):  # silence
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+    threading.Thread(target=srv.handle_request, daemon=True).start()
+    try:
+        res = a.run("127.0.0.1", srv.server_address[1], "wap-wsp", timeout=5)
+    finally:
+        srv.server_close()
+    assert res["verdict"] == "confirmed" and "unauthenticated" in res["output"]

@@ -495,10 +495,134 @@ class MongoDbUnauthAdapter(_Base):
                             [output])
 
 
+_ELASTIC_PORTS = {9200, 9201}
+
+
+def _http_get(host: str, port: int, path: str, timeout: float) -> tuple[int, str]:
+    """Minimal plaintext HTTP/1.0 GET -> (status, body). (0, "") on any failure.
+    shortcut: plaintext only — a TLS-secured Elasticsearch (which almost always
+    also requires auth) won't parse and stays inconclusive, which is correct."""
+    try:
+        with socket.create_connection((host, port), timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(f"GET {path} HTTP/1.0\r\nHost: {host}\r\n"
+                      "User-Agent: icepick\r\nConnection: close\r\n\r\n".encode())
+            data = b""
+            while len(data) < 65536:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError:
+        return 0, ""
+    head, _, body = data.partition(b"\r\n\r\n")
+    m = re.match(rb"HTTP/\d\.\d (\d+)", head)
+    return (int(m.group(1)) if m else 0), body.decode("utf-8", "replace")
+
+
+def _elastic_classify(status: int, body: str) -> tuple[str, str]:
+    """'confirmed' only when the REST API answers unauthenticated; a 401/403 (auth
+    enforced) is not a finding."""
+    low = body.lower()
+    if "you know, for search" in low or ('"cluster_name"' in low and '"number"' in low):
+        return "confirmed", "Elasticsearch REST API responded unauthenticated (GET /)"
+    if status in (401, 403):
+        return "inconclusive", "Elasticsearch enforces authentication"
+    return "inconclusive", "no unauthenticated Elasticsearch access confirmed"
+
+
+class ElasticsearchUnauthAdapter(_Base):
+    """Native unauthenticated-Elasticsearch check (GET / on the REST API). Safe,
+    read-only; closes the v0.6 confirmation-coverage gap for Elasticsearch."""
+    id = "elasticsearch_unauth"
+    tool = "icepick"
+    title = "Unauthenticated Elasticsearch access"
+    module = "elasticsearch_probe"
+    ext = "json"
+
+    def available(self):
+        return True
+
+    def applies(self, service, port):
+        return port in _ELASTIC_PORTS or "elasticsearch" in (service or "").lower()
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        started = _now()
+        status, body = _http_get(asset, port, "/", min(timeout, 15))
+        verdict, output = _elastic_classify(status, body)
+        argv = ["http-get", f"{asset}:{port}/"]
+        return self._result(argv, body[:2000], "", status, started, verdict,
+                            output, [output])
+
+
+# Default-credentials sweep (v0.6). Validates a small curated list of
+# service-general default logins via netexec (nxc), non-destructively (auth
+# only). Deliberately limited to DB/service protocols where repeated failures
+# do NOT lock accounts — NOT domain SMB/LDAP/RDP/WinRM, where a sweep could lock
+# out real users. shortcut: MSSQL only for now; add a protocol by extending
+# _DEFAULT_CREDS + _DEFAULT_CRED_PROTO once its lockout-safety is confirmed.
+_DEFAULT_CREDS: dict[str, list[tuple[str, str]]] = {
+    "mssql": [("sa", ""), ("sa", "sa"), ("sa", "password"),
+              ("sa", "Password1"), ("sa", "P@ssw0rd"), ("sa", "sql")],
+}
+_DEFAULT_CRED_PROTO: dict[object, str] = {
+    "ms-sql-s": "mssql", "mssql": "mssql", "ms-sql": "mssql", 1433: "mssql",
+}
+# Per-protocol extra nxc flags. MSSQL `sa` is a SQL login, so nxc needs
+# --local-auth or it attempts Windows/Integrated auth and never tests the SQL
+# password at all.
+_DEFAULT_CRED_ARGS: dict[str, list[str]] = {"mssql": ["--local-auth"]}
+
+
+class DefaultCredsAdapter(_Base):
+    """Confirm default/weak service credentials by actually authenticating with
+    a tiny curated list (active tier). A success turns an exposed-service hint
+    into a confirmed finding — the whole point of v0.6's confidence work."""
+    id = "default_creds"
+    tool = "nxc"
+    title = "Default credentials"
+    module = "default_creds"
+    active = True
+
+    def _proto(self, service, port):
+        return (_DEFAULT_CRED_PROTO.get((service or "").lower())
+                or _DEFAULT_CRED_PROTO.get(port))
+
+    def applies(self, service, port):
+        return self._proto(service, port) is not None
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        proto = self._proto(service, port)
+        creds = _DEFAULT_CREDS.get(proto, [])
+        per = max(10, int(timeout / max(len(creds), 1)))
+        started = _now()
+        transcript: list[str] = []
+        argv_used: list[str] = []
+        for user, pw in creds:
+            argv = ["nxc", proto, asset, "--port", str(port),
+                    *_DEFAULT_CRED_ARGS.get(proto, []), "-u", user, "-p", pw]
+            argv_used = argv
+            out, err, code = _run(argv, per)
+            transcript.append(out)
+            if _nxc_success(out):
+                shown = f"{proto} {user}:{pw or '<blank>'}"
+                admin = " (admin)" if "Pwn3d!" in out else ""
+                return self._result(argv, "\n".join(transcript), err, code, started,
+                                    "confirmed", f"default credentials — {shown}{admin}",
+                                    [f"{shown}{admin}"])
+        return self._result(argv_used, "\n".join(transcript), "", 0, started,
+                            "inconclusive", "no default credentials accepted", [])
+
+
+def _nxc_success(output: str) -> bool:
+    """netexec prints a '[+]' line on a successful login and '[-]' on failure."""
+    return any("[+]" in ln for ln in output.splitlines())
+
+
 ADAPTERS: tuple[_Base, ...] = (
     NucleiAdapter(), ContentDiscoveryAdapter(), SqlmapAdapter(), SslscanAdapter(),
     Enum4linuxAdapter(), DnsReconAdapter(), ScreenshotAdapter(),
-    MongoDbUnauthAdapter(),
+    MongoDbUnauthAdapter(), ElasticsearchUnauthAdapter(), DefaultCredsAdapter(),
 )
 
 

@@ -120,6 +120,7 @@ class Finding:
     verification: str = "not_verified"   # finding-level: incl. "partial"
     verified_count: int = 0
     references: list[str] = field(default_factory=list)  # e.g. CVE ids
+    notes: list[str] = field(default_factory=list)  # correlation / caveats
 
     def to_dict(self) -> dict:
         return {
@@ -129,6 +130,7 @@ class Finding:
             "verification": self.verification,
             "verified_count": self.verified_count,
             "references": self.references,
+            "notes": self.notes,
             "affected_count": len(self.affected), "affected": self.affected,
         }
 
@@ -271,7 +273,13 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "mysql_empty_password": ("critical", "Set a strong MySQL root password and "
                              "restrict remote access."),
     "nfs_exports": ("high", "Restrict NFS exports; never export / with no_root_squash."),
+    "ldap_anon": ("medium", "Disable anonymous LDAP bind / directory read; require "
+                  "authentication so unauthenticated clients can't enumerate domain "
+                  "users, groups and computers."),
     "smb_enum": ("low", "Restrict anonymous SMB access; confirm shares are intended."),
+    "smb_signing": ("medium", "Require SMB signing on all hosts (enforce it on "
+                    "domain controllers via Group Policy); without it, captured "
+                    "NTLM authentication can be relayed to take over other hosts."),
     "redis_unauth": ("high", "Require authentication (requirepass / ACLs) and bind "
                      "Redis to localhost or a trusted network; never expose it "
                      "unauthenticated."),
@@ -280,6 +288,9 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                          "is a UDP amplification vector."),
     "mongodb_unauth": ("high", "Enable authentication/authorization and bind MongoDB "
                        "to a trusted network; never expose it unauthenticated."),
+    "elasticsearch_unauth": ("high", "Enable Elasticsearch security (authentication + "
+                             "TLS) and bind it to a trusted network; an open cluster "
+                             "exposes all indexed data and allows tampering."),
     "ssh_enum": ("medium", "Disable the deprecated SSH KEX/host-key/cipher/MAC "
                  "algorithms the server still offers (CBC, 3DES, group1-sha1, "
                  "ssh-dss, arcfour, MD5/SHA1-96 MACs)."),
@@ -310,8 +321,30 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                   "transfers to authorised secondaries only."),
     "sqlmap": ("critical", "Use parameterised queries; the endpoint is injectable."),
     "sslscan": ("medium", "Disable weak TLS protocols/ciphers; fix certificate issues."),
+    "default_creds": ("critical", "Change the default/weak service account password "
+                      "immediately and restrict the service to trusted networks."),
 }
 _CHECK_DEFAULT = ("medium", "Review and remediate.")
+
+# Severity tokens a check may carry per-hit (nuclei stores these in `detail`).
+_SEV_TOKENS = {"critical", "high", "medium", "low", "info", "informational"}
+
+
+def _rollup_severity(base: str, detail) -> str:
+    """Lift a check's severity to the most severe of its per-hit severity tokens,
+    so e.g. a nuclei `high` can't hide inside the default `medium`. Only exact
+    severity tokens count, so a check whose detail holds paths/usernames is
+    unaffected. Never lowers the base severity."""
+    best = base
+    if isinstance(detail, list):
+        for d in detail:
+            tok = str(d).strip().lower()
+            if tok == "info":
+                tok = "informational"
+            if tok in _SEV_TOKENS and \
+                    SEVERITY_ORDER.get(tok, 9) < SEVERITY_ORDER.get(best, 9):
+                best = tok
+    return best
 
 
 def _check_findings(obs: dict):
@@ -323,6 +356,7 @@ def _check_findings(obs: dict):
             latest[c.get("check_id", "")] = c
     for cid, c in latest.items():
         sev, fix = _CHECK_META.get(cid, _CHECK_DEFAULT)
+        sev = _rollup_severity(sev, c.get("detail"))
         title = f"Verified: {c.get('title', cid)}"
         yield (f"check.{cid}", "verified", sev, title, fix, cid,
                (c.get("output") or "")[:300])
@@ -367,9 +401,42 @@ def _cve_findings(obs: dict):
                rep["references"])
 
 
+def _corroborating_signals(obs: dict) -> list[str]:
+    """check_ids of confirmed checks on this observation. They come from probes
+    independent of the NVD version lookup, so they corroborate (or, by their
+    absence, fail to corroborate) a version→CVE hint on the same service."""
+    out, seen = [], set()
+    for c in obs.get("checks", []):
+        cid = c.get("check_id", "")
+        if c.get("verdict") == "confirmed" and cid and cid not in seen:
+            seen.add(cid)
+            out.append(cid)
+    return out
+
+
+def _correlate_cve(f: Finding, obs_by_key: dict[str, dict]) -> None:
+    """v0.6 epic 2: make a CVE hint's confidence honest and auditable. If an
+    independent confirmed check sits on the same service, name it (the elevation
+    to confirmed already happens via the observation's verification); otherwise
+    flag the finding as a version hint needing manual verification."""
+    signals = sorted({s for a in f.affected
+                      for s in _corroborating_signals(obs_by_key.get(
+                          a.get("observation_key"), {}))})
+    if signals:
+        f.notes.append(
+            "Corroborated by independent confirmed check(s): " + ", ".join(signals)
+            + ". These raise confidence that the service and version are real; they "
+            "do not themselves prove the specific CVE is exploitable.")
+    else:
+        f.notes.append(
+            "Needs manual verification — version-based hint only; no independent "
+            "signal corroborates this CVE on the host.")
+
+
 def build_findings(observations: list[dict]) -> list[Finding]:
     """Correlate open observations into consolidated findings (design §4.3)."""
     groups: dict[tuple[str, str], Finding] = {}
+    obs_by_key = {o.get("key"): o for o in observations}
 
     def _add(rule_id, category, severity, title, fix, signature, obs, detail=None,
              refs=None):
@@ -381,6 +448,10 @@ def build_findings(observations: list[dict]) -> list[Finding]:
                         severity=severity, title=title, remediation=fix,
                         signature=signature, references=list(refs or []))
             groups[key] = f
+        elif SEVERITY_ORDER.get(severity, 9) < SEVERITY_ORDER.get(f.severity, 9):
+            # Consolidated hosts can carry different severities (e.g. nuclei);
+            # the finding takes the most severe, so a high isn't lost in the merge.
+            f.severity = severity
         f.affected.append(_affected_ref(obs, detail))
 
     for obs in observations:
@@ -417,6 +488,8 @@ def build_findings(observations: list[dict]) -> list[Finding]:
         f.verified_count = sum(1 for a in f.affected
                                if a.get("verification") == "confirmed")
         f.verification = _rollup_verification(f.affected, f.verified_count)
+        if f.category == "cve":
+            _correlate_cve(f, obs_by_key)
     return sorted(groups.values(),
                   key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), f.title))
 

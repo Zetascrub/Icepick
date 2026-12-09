@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.5 — _Live Wire_**
+> **v0.6 — _Ground Truth_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible
