@@ -3,6 +3,15 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.8.2] — "Credentials" — 2026-12-10
+
+### Fixed
+- **Interactive wizard now offers full enumeration.** It previously ran nmap + inline
+  checks only — the web tools (content discovery, nuclei, tech fingerprint) and other
+  second-wave enumeration never ran. The wizard now asks "Run full enumeration?",
+  defaulting to yes for the `thorough` profile and scan-only for lighter profiles.
+  (CLI users already had `--deep`/`--web`.)
+
 ## [0.8.1] — "Credentials" — 2026-12-09
 
 ### Added

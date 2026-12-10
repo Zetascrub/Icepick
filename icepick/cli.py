@@ -346,6 +346,9 @@ def _cmd_wizard() -> int:
             targets = [t for t in raw.replace(",", " ").split() if t]
         profile = _ask_profile()
         ports = _ask_ports()
+        deep = Confirm.ask(
+            "Run full enumeration? (web discovery, nuclei, service checks — "
+            "slower, active)", default=(profile == "thorough"))
         cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
                                profile=profile, ports=ports)
         cfg.validate()
@@ -357,11 +360,12 @@ def _cmd_wizard() -> int:
         return 130
 
     console.print(f"\n[bold]Review[/bold]: {len(cfg.resolved_targets())} target(s), "
-                  f"profile [cyan]{cfg.profile}[/cyan], ports {cfg.ports}")
+                  f"profile [cyan]{cfg.profile}[/cyan], ports {cfg.ports}, "
+                  f"enumeration [cyan]{'full' if deep else 'scan-only'}[/cyan]")
     if not Confirm.ask("Run this assessment?", default=True):
         console.print("[yellow]Cancelled.[/yellow]")
         return 0
-    return _run(cfg, quiet=False)
+    return _run(cfg, quiet=False, deep=deep)
 
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
