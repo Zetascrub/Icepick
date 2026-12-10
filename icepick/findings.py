@@ -142,8 +142,30 @@ _WEB_PATH_RULES: dict[str, tuple] = {
                    "Block access to .git; keep it out of the web root."),
     "/.svn/entries": ("web.exposure.vcs", "high", "Version-control metadata exposed (.svn)",
                       "Block access to .svn."),
+    "/.git/config": ("web.exposure.vcs", "high", "Version-control metadata exposed (.git)",
+                     "Block access to .git; keep it out of the web root."),
     "/.env": ("web.exposure.secrets", "high", "Environment file exposed (.env)",
               "Remove .env from the web root and rotate any secrets."),
+    "/api-docs": ("web.exposure.apidocs", "low", "API documentation exposed (OpenAPI)",
+                  "Restrict API docs/specs in production if not intended to be public."),
+    "/v2/api-docs": ("web.exposure.apidocs", "low", "API documentation exposed (OpenAPI)",
+                     "Restrict API docs/specs in production if not intended to be public."),
+    "/openapi.json": ("web.exposure.apidocs", "low", "API documentation exposed (OpenAPI)",
+                      "Restrict API docs/specs in production if not intended to be public."),
+    "/swagger.json": ("web.exposure.apidocs", "low", "API documentation exposed (Swagger)",
+                      "Restrict API docs/specs in production if not intended to be public."),
+    "/swagger-ui.html": ("web.exposure.apidocs", "low", "Swagger UI exposed",
+                         "Restrict Swagger UI in production if not intended to be public."),
+    "/actuator": ("web.exposure.actuator", "medium", "Spring Boot Actuator exposed",
+                  "Restrict actuator endpoints; expose only /health if needed."),
+    "/actuator/health": ("web.exposure.actuator", "low", "Spring Boot Actuator exposed",
+                         "Restrict actuator endpoints; expose only /health if needed."),
+    "/actuator/env": ("web.exposure.actuator", "high",
+                      "Spring Boot Actuator /env exposed (config/secret disclosure)",
+                      "Disable or restrict actuator /env; rotate any leaked secrets."),
+    "/actuator/heapdump": ("web.exposure.actuator", "high",
+                           "Spring Boot Actuator heapdump exposed (memory/secret disclosure)",
+                           "Disable the heapdump endpoint; rotate any leaked secrets."),
     "/server-status": ("web.exposure.status", "medium", "Apache server-status exposed",
                        "Restrict mod_status to localhost."),
     "/server-info": ("web.exposure.status", "medium", "Apache server-info exposed",
@@ -154,6 +176,45 @@ _WEB_PATH_RULES: dict[str, tuple] = {
                      "Restrict access and require strong auth."),
     "/manager/html": ("web.exposure.adminapp", "high", "Tomcat Manager exposed",
                       "Restrict the Manager app; remove default credentials."),
+    "/host-manager/html": ("web.exposure.adminapp", "high", "Tomcat Host Manager exposed",
+                           "Restrict the Host Manager app; remove default credentials."),
+    # WordPress
+    "/wp-config.php.bak": ("web.exposure.secrets", "high",
+                           "WordPress config backup exposed (wp-config)",
+                           "Remove backup files from the web root; rotate DB credentials."),
+    "/wp-config.php~": ("web.exposure.secrets", "high",
+                        "WordPress config backup exposed (wp-config)",
+                        "Remove backup files from the web root; rotate DB credentials."),
+    "/wp-content/debug.log": ("web.exposure.logs", "medium",
+                              "WordPress debug log exposed",
+                              "Disable WP_DEBUG_LOG and remove the log from the web root."),
+    "/wp-json/wp/v2/users": ("web.enum.users", "medium",
+                             "WordPress user enumeration via REST API",
+                             "Restrict the users REST endpoint."),
+    "/xmlrpc.php": ("web.exposure.xmlrpc", "low", "WordPress XML-RPC enabled",
+                    "Disable xmlrpc.php if unused (amplifies brute-force/DDoS)."),
+    # ASP.NET
+    "/elmah.axd": ("web.exposure.errorlog", "high", "ELMAH error log exposed",
+                   "Restrict ELMAH; it can leak requests, cookies and secrets."),
+    "/trace.axd": ("web.exposure.trace", "medium", "ASP.NET trace viewer exposed",
+                   "Disable tracing in production."),
+    "/web.config": ("web.exposure.config", "high", "web.config exposed",
+                    "Block access to web.config; rotate any secrets it held."),
+    # CMS version / dependency disclosure
+    "/CHANGELOG.txt": ("web.disclosure.version", "low",
+                       "CMS changelog exposed (version disclosure)",
+                       "Remove CHANGELOG.txt from the web root."),
+    "/composer.json": ("web.disclosure.deps", "low",
+                       "Dependency manifest exposed (composer.json)",
+                       "Keep composer.json out of the web root."),
+    # SPA source maps (reveal original source)
+    "/main.js.map": ("web.exposure.sourcemap", "low", "JavaScript source map exposed",
+                     "Strip source maps from production builds."),
+    "/static/js/main.js.map": ("web.exposure.sourcemap", "low",
+                               "JavaScript source map exposed",
+                               "Strip source maps from production builds."),
+    "/js/app.js.map": ("web.exposure.sourcemap", "low", "JavaScript source map exposed",
+                       "Strip source maps from production builds."),
     "/dvwa/": ("web.exposure.vulnapp", "medium",
                "Intentionally-vulnerable app exposed (DVWA)", "Remove from any exposed host."),
     "/mutillidae/": ("web.exposure.vulnapp", "medium",
@@ -228,6 +289,13 @@ def _web_findings(obs: dict):
         yield (rid, "web", sev, f"{title}" if path in _WEB_PATH_RULES
                else f"{title}: {path}", fix, path, note)
 
+    # Server-generated directory listings (source/file disclosure).
+    for path in web.get("directory_listing") or []:
+        yield ("web.exposure.dirlisting", "web", "medium",
+               f"Directory listing enabled: {path}",
+               "Disable automatic directory indexing (Options -Indexes / autoindex off).",
+               f"dirlist:{path}", f"listing at {path}")
+
 
 def _parse_major_minor(version: str | None) -> tuple[int, int] | None:
     if not version:
@@ -262,6 +330,8 @@ def _affected_ref(obs: dict, detail: str | None = None) -> dict:
 # --- verification findings (v0.5): confirmed check/tool hits become findings ---
 # check_id -> (severity, remediation). Title comes from the stored check result.
 _CHECK_META: dict[str, tuple[str, str]] = {
+    "tls_native": ("low", "Renew/replace the certificate and disable deprecated TLS "
+                   "protocols (TLS 1.1 and older); use sslscan for a full cipher audit."),
     "ftp_vsftpd_backdoor": ("critical", "Rebuild the host; a backdoored vsftpd "
                             "indicates compromise."),
     "irc_unrealircd_backdoor": ("critical", "Remove the trojaned UnrealIRCd; "

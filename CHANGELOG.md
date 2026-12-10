@@ -3,6 +3,31 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.9.0] — "Daylight" — 2026-12-10
+
+**Theme: Daylight.** Native, tool-free checks that work on a bare host (IcePick as the
+first tool you run), plus an audit trail of every run. Validated against Juice Shop and
+GOAD.
+
+### Added
+- **Native high-value exposure checks** (no external scanner): OpenAPI/Swagger specs,
+  Spring Boot actuator (`/env`, heapdump = high), `/.git/config`, and server-generated
+  directory listings (incl. Express `serve-index`).
+- **Framework-aware probing**: when the stack is detected (WordPress, Drupal, Joomla,
+  Tomcat, ASP.NET, PHP, SPAs), probe its specific high-value paths — WordPress REST
+  user-enum and config backups, ASP.NET elmah/web.config, Tomcat host-manager, JS
+  source maps — firing only when that framework is seen.
+- **Native TLS/certificate check**: cert trust/expiry/self-signed and TLS-version
+  support (SSLv3 high, TLS1.0/1.1 medium) with no dependency, complementing sslscan's
+  deeper cipher sweep. Widened the TLS port set (LDAPS/SMTPS/IMAPS/POP3S/FTPS/WinRM).
+- **Audit trail**: every scan writes `<output_dir>/icepick.log` — invocation, resolved
+  choices, and the phase/check/result stream (secrets never written).
+- **`--json`** prints the machine-readable assessment view to stdout for pipelines
+  (human output goes to stderr).
+
+### Changed
+- Deep runs no longer print empty second-wave phases for stages with nothing to do.
+
 ## [0.8.3] — "Credentials" — 2026-12-10
 
 ### Added

@@ -888,6 +888,13 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
 
 _AD_CRED_SERVICES = ("smb", "ldap", "ad", "cifs", "microsoft-ds", "*")
 
+# Second-wave run_deep stages that announce their own phase only when they have
+# work; run_deep skips the generic phase line for these so a run with nothing to
+# do doesn't print a column of empty phases.
+_SELF_ANNOUNCING = {"follow-up", "research", "smb spider", "db loot",
+                    "kerberos user-enum", "AD authed enum", "SMB authed enum",
+                    "kerberoast"}
+
 
 def _authed_creds(credentials: Credentials | None, view: dict) -> list:
     """Operator-supplied credentials plus any the run itself discovered (auto-
@@ -913,10 +920,6 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
     creds = _authed_creds(credentials, view)
     if not creds or not ad_enum.available():
         return view
-    discovered = [c for c in creds if c.source.startswith("discovered:")]
-    if discovered:
-        emit({"type": "warn", "message": f"escalating: {len(discovered)} credential(s) "
-              "discovered this run will be reused against authenticated services"})
     smb_obs: dict[str, dict] = {}
     for o in store.select(None, None, open_only=True):
         if o["port"] == 445 or (o.get("service") or "").lower() in ("microsoft-ds", "smb"):
@@ -924,6 +927,10 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
     if not smb_obs:
         return view
 
+    discovered = [c for c in creds if c.source.startswith("discovered:")]
+    if discovered:
+        emit({"type": "warn", "message": f"escalating: {len(discovered)} credential(s) "
+              "discovered this run will be reused against authenticated services"})
     emit({"type": "phase", "phase": f"AD authed enum ({len(smb_obs)} host(s))"})
     run_id = _make_run_id(store)
     store.snapshot_history()
@@ -1164,7 +1171,8 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
         # After checks: the identity model now has the realm from the LDAP pass.
         ("kerberos user-enum", do_checks and kerberos_enum,
          lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
-        # Credentialed wave: only when the operator supplied a credential.
+        # Credentialed wave: runs after checks so it can also reuse any credential
+        # the run discovered; each stage self-skips when there's no credential/host.
         ("AD authed enum", do_checks,
          lambda: run_ad_authed_enum(ref, runs_dir, credentials=credentials,
                                     emit=emit, cancel=cancel)),
@@ -1177,7 +1185,10 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
     ):
         if not enabled or cancel.is_set():
             continue
-        emit({"type": "phase", "phase": stage})
+        # Second-wave stages print their own phase line only when they have work,
+        # so don't announce them here or a run with nothing to do shows empty phases.
+        if stage not in _SELF_ANNOUNCING:
+            emit({"type": "phase", "phase": stage})
         try:
             fn()
         except EngineError as exc:

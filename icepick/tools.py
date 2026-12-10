@@ -20,8 +20,10 @@ import subprocess
 _WEB = {"http", "https", "http-proxy", "http-alt", "https-alt", "ssl/http"}
 _WEB_PORTS = {80, 443, 591, 3000, 3001, 4200, 5000, 8000, 8008, 8080, 8081,
               8088, 8443, 8888, 9000, 9090}
-_TLS = {"https", "https-alt", "ssl/http", "smtps", "imaps", "pop3s"}
-_TLS_PORTS = {443, 8443, 9443}
+_TLS = {"https", "https-alt", "ssl/http", "smtps", "imaps", "pop3s", "ldapssl",
+        "ftps", "ms-wbt-server"}
+# Common implicit-TLS ports: https, ftps, smtps, ldaps, imaps, pop3s, gc-ldaps, winrm-https.
+_TLS_PORTS = {443, 8443, 9443, 990, 465, 636, 993, 995, 3269, 5986}
 _SMB = {"netbios-ssn", "microsoft-ds", "smb"}
 _SMB_PORTS = {139, 445}
 _DNS = {"domain", "dns"}
@@ -283,6 +285,43 @@ class SslscanAdapter(_Base):
         verdict = "confirmed" if weak else "inconclusive"
         return self._result(argv, out, err, code, started, verdict,
                             _excerpt(weak), weak[:10])
+
+
+_SEV_RANK = ("critical", "high", "medium", "low", "info")
+
+
+class NativeTlsAdapter(_Base):
+    """Native TLS hygiene (stdlib): cert trust/expiry/self-signed + protocol support.
+    Always available (no external binary); complements sslscan's deep cipher sweep."""
+    id = "tls_native"
+    tool = "icepick-tls"
+    title = "TLS configuration (native)"
+    module = "tls_native"
+    ext = "json"
+
+    def available(self) -> bool:
+        return True
+
+    def applies(self, service, port):
+        return (service or "").lower() in _TLS or port in _TLS_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        from icepick import tlscheck
+        started = _now()
+        data = tlscheck.inspect(asset, port, min(timeout, 10))
+        if not data.get("reachable"):
+            return self._result(["(native-tls)", f"{asset}:{port}"], "", "", 0,
+                                started, "inconclusive", "no TLS handshake", [])
+        probs = tlscheck.issues(data)
+        neg = data.get("negotiated") or {}
+        summary = "; ".join(t for _, t in probs) or "no TLS issues detected"
+        output = f"{neg.get('protocol')} / {neg.get('cipher')} — {summary}"
+        worst = min((s for s, _ in probs), default=None,
+                    key=lambda s: _SEV_RANK.index(s) if s in _SEV_RANK else 9)
+        detail = ([worst] if worst else []) + [t for _, t in probs]
+        return self._result(["(native-tls)", f"{asset}:{port}"],
+                            json.dumps(data, indent=2), "", 0, started,
+                            "confirmed" if probs else "inconclusive", output, detail)
 
 
 def _browser() -> str | None:
@@ -658,7 +697,7 @@ def _nxc_success(output: str) -> bool:
 
 ADAPTERS: tuple[_Base, ...] = (
     NucleiAdapter(), ContentDiscoveryAdapter(), SqlmapAdapter(), SslscanAdapter(),
-    Enum4linuxAdapter(), DnsReconAdapter(), ScreenshotAdapter(),
+    NativeTlsAdapter(), Enum4linuxAdapter(), DnsReconAdapter(), ScreenshotAdapter(),
     MongoDbUnauthAdapter(), ElasticsearchUnauthAdapter(), DefaultCredsAdapter(),
 )
 

@@ -1,8 +1,8 @@
 """IcePick — a scope-first, evidence-rich security-testing orchestrator."""
 from __future__ import annotations
 
-__version__ = "0.8.3"
-__codename__ = "Credentials"
+__version__ = "0.9.0"
+__codename__ = "Daylight"
 
 # Bumped when parsing/normalisation changes in a way that affects exported
 # observations. Lets consumers reason about reproducibility (design §5).

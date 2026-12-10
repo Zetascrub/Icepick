@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.8.3 — _Credentials_**
+> **v0.9.0 — _Daylight_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible

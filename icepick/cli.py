@@ -9,13 +9,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import threading
+from pathlib import Path
 
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
 from icepick import __codename__, __version__, tools
+from icepick.audit import AuditLog
 from icepick.config import PROFILES, AssessmentConfig, ConfigError, Limits, Scope, _parse_port_spec
 from icepick.dashboard import Dashboard
 from icepick.engine import (
@@ -87,6 +90,9 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
                         "confirm (lab targets only)")
     s.add_argument("--gentle", action="store_true",
                    help="throttle web tools against fragile targets")
+    s.add_argument("--json", action="store_true",
+                   help="print the machine-readable assessment view as JSON to stdout "
+                        "(use with --quiet for a clean pipe)")
     s.add_argument("--creds-file", default=None,
                    help="YAML credential file for authenticated enumeration "
                         "(gitignored; entries may use secret_env)")
@@ -232,7 +238,8 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
     for w in dict.fromkeys(warnings):
         console.print(f"[yellow]warn[/yellow] {w}")
     return _run(cfg, quiet=args.quiet, web=args.web, deep=args.deep or enumerate_all,
-                confirm=args.confirm, gentle=args.gentle, credentials=creds)
+                confirm=args.confirm, gentle=args.gentle, credentials=creds,
+                json_out=getattr(args, "json", False))
 
 
 def _deep_tool_status() -> dict[str, bool]:
@@ -243,17 +250,18 @@ def _deep_tool_status() -> dict[str, bool]:
     return extra
 
 
-def _warn_missing_tools(quiet: bool) -> bool:
+def _warn_missing_tools(quiet: bool, out: Console | None = None) -> bool:
     """Before a deep/web run, warn about enumeration tools that aren't installed
     (their checks are silently skipped otherwise). Returns False if the operator
     chose to abort; never blocks a non-interactive (quiet) run."""
+    out = out or console
     missing = sorted(n for n, ok in _deep_tool_status().items() if not ok)
     if not missing:
         return True
-    console.print(f"[yellow]Note:[/yellow] {len(missing)} enumeration tool(s) not found — "
-                  "their checks will be skipped:")
-    console.print(f"  [dim]{', '.join(missing)}[/dim]")
-    console.print("[dim]Kali/Exegol ship these; `icepick doctor` lists everything.[/dim]")
+    out.print(f"[yellow]Note:[/yellow] {len(missing)} enumeration tool(s) not found — "
+              "their checks will be skipped:")
+    out.print(f"  [dim]{', '.join(missing)}[/dim]")
+    out.print("[dim]Kali/Exegol ship these; `icepick doctor` lists everything.[/dim]")
     if quiet:
         return True
     return Confirm.ask("Continue anyway?", default=True)
@@ -360,6 +368,9 @@ def _ask_ports() -> str:
 def _cmd_wizard() -> int:
     console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} — {__codename__}")
     console.print("[dim]Interactive assessment setup. Ctrl-C to abort.[/dim]\n")
+    if not _warn_missing_tools(quiet=False):
+        console.print("[yellow]Aborted.[/yellow]")
+        return 0
     try:
         name = Prompt.ask("Assessment name", default="lab-assessment")
         scope_file = Prompt.ask("Scope file (blank to type targets)", default="")
@@ -391,28 +402,47 @@ def _cmd_wizard() -> int:
         console.print("[yellow]Cancelled.[/yellow]")
         return 0
     # Full enumeration is opted into as "active" above, so enable active checks too.
-    return _run(cfg, quiet=False, deep=deep, confirm=deep)
+    # Tools were already checked at wizard start; don't ask again.
+    return _run(cfg, quiet=False, deep=deep, confirm=deep, check_tools=False)
 
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
-         confirm: bool = False, gentle: bool = False, credentials=None) -> int:
+         confirm: bool = False, gentle: bool = False, credentials=None,
+         check_tools: bool = True, json_out: bool = False) -> int:
     try:
         cfg.validate()
     except (ConfigError, ScopeError) as exc:
         console.print(f"[red]Config error:[/red] {exc}")
         return 2
 
-    if (web or deep) and not _warn_missing_tools(quiet):
-        console.print("[yellow]Cancelled.[/yellow]")
+    # With --json, stdout must be pure JSON, so send every human line to stderr.
+    out = Console(stderr=True) if json_out else console
+
+    if check_tools and (web or deep) and not _warn_missing_tools(quiet or json_out, out):
+        out.print("[yellow]Cancelled.[/yellow]")
         return 0
 
+    audit = AuditLog()
+    audit.line(f"icepick v{__version__} — assessment '{cfg.name}'")
+    audit.choice("targets", ", ".join(cfg.scope.targets))
+    audit.choice("profile", cfg.profile)
+    audit.choice("ports", cfg.ports)
+    audit.choice("enumeration", "full" if deep else ("web" if web else "scan-only"))
+    audit.choice("active checks (--confirm)", confirm)
+    if credentials:
+        audit.choice("credentials", f"{len(credentials.items)} supplied")
+
     cancel = threading.Event()
-    dash = Dashboard(quiet=quiet, console=console)
+    dash = Dashboard(quiet=quiet or json_out, console=out)
     box: dict = {}
+
+    def emit(ev: dict) -> None:
+        audit.event(ev)
+        dash.handle(ev)
 
     def worker() -> None:
         try:
-            box["assessment"] = run_assessment(cfg, emit=dash.handle, cancel=cancel)
+            box["assessment"] = run_assessment(cfg, emit=emit, cancel=cancel)
         except EngineError as exc:
             box["error"] = exc
 
@@ -423,30 +453,43 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
             while t.is_alive():
                 t.join(timeout=0.2)
         except KeyboardInterrupt:
-            console.print("\n[yellow]Cancelling… (Ctrl-C)[/yellow]")
+            out.print("\n[yellow]Cancelling… (Ctrl-C)[/yellow]")
             cancel.set()
             t.join()
 
     if "error" in box:
-        console.print(f"[red]Error:[/red] {box['error']}")
+        out.print(f"[red]Error:[/red] {box['error']}")
         return 1
     assessment = box.get("assessment")
     if assessment is None:
-        console.print("[yellow]No assessment produced (cancelled).[/yellow]")
+        out.print("[yellow]No assessment produced (cancelled).[/yellow]")
         return 130
     dash.final_summary(assessment)
     ok = assessment.status in ("completed", "partial")
     if (web or deep) and ok:
+        base_emit = dash.handle if (quiet or json_out) else _deep_emit
+
+        def deep_emit(ev: dict) -> None:
+            audit.event(ev)
+            base_emit(ev)
         run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
                  confirm=confirm, gentle=gentle, credentials=credentials,
                  # quiet still streams phase/check/warn lines (via the dashboard's
                  # plain printer) so an unattended deep run isn't silent for its
                  # longest phase; the live dashboard owns it when not quiet.
-                 emit=dash.handle if quiet else _deep_emit)
-    line = _findings_summary_line(load_view(assessment.output_dir).get("findings", []))
-    if line:
-        console.print(line)
-        console.print("[dim]Run `icepick findings <id>` for detail.[/dim]")
+                 emit=deep_emit)
+    view = load_view(assessment.output_dir)
+    audit.line(f"result: status={assessment.status}, "
+               f"{len(view.get('findings', []))} finding(s)")
+    audit.write(Path(assessment.output_dir) / "icepick.log")
+    if json_out:
+        print(json.dumps(view, indent=2, default=str))
+    else:
+        line = _findings_summary_line(view.get("findings", []))
+        if line:
+            console.print(line)
+            console.print("[dim]Run `icepick findings <id>` for detail.[/dim]")
+            console.print(f"[dim]Audit log: {assessment.output_dir}/icepick.log[/dim]")
     return 0 if assessment.status in ("completed", "partial") else 1
 
 

@@ -40,11 +40,51 @@ _SEC_HEADERS = {
 # Metasploitable included deliberately.
 INTERESTING_PATHS = [
     "/robots.txt", "/sitemap.xml", "/.well-known/security.txt",
-    "/.git/HEAD", "/.svn/entries", "/.env", "/.htaccess",
+    "/.git/HEAD", "/.git/config", "/.svn/entries", "/.env", "/.htaccess",
     "/server-status", "/server-info", "/phpinfo.php", "/phpMyAdmin/",
     "/dvwa/", "/mutillidae/", "/twiki/", "/dav/", "/webdav/", "/ftp/",
     "/manager/html", "/api/", "/rest/", "/backup/", "/test/",
+    # API docs / specs
+    "/api-docs", "/swagger.json", "/swagger-ui.html", "/v2/api-docs",
+    "/openapi.json",
+    # Spring Boot actuator (env/heapdump can leak secrets)
+    "/actuator", "/actuator/health", "/actuator/env", "/actuator/heapdump",
 ]
+
+# Server-generated directory-listing markers (Apache/nginx/Python http.server).
+_DIR_LISTING_RE = re.compile(
+    r"<title>\s*(?:Index of|Directory listing for|listing directory)\b"
+    r"|>\s*Parent Directory\s*<", re.I)
+
+
+def is_directory_listing(body) -> bool:
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", "replace")
+    return bool(_DIR_LISTING_RE.search(body or ""))
+
+
+# Extra paths probed only when the matching framework is detected (keyed on the
+# labels detect_tech emits), so we don't fire framework-specific requests at every
+# host — important for large scopes. High-value ones are classified in findings.py.
+FRAMEWORK_PATHS: dict[str, list[str]] = {
+    "WordPress": ["/wp-login.php", "/xmlrpc.php", "/wp-json/wp/v2/users",
+                  "/wp-config.php.bak", "/wp-config.php~", "/wp-content/debug.log"],
+    "Drupal": ["/CHANGELOG.txt", "/user/login"],
+    "Joomla": ["/administrator/", "/configuration.php.bak"],
+    "Apache Tomcat": ["/host-manager/html", "/examples/"],
+    "ASP.NET": ["/elmah.axd", "/trace.axd", "/web.config"],
+    "PHP": ["/composer.json", "/vendor/composer/installed.json"],
+    "Angular": ["/main.js.map", "/ngsw.json"],
+    "React": ["/static/js/main.js.map"],
+    "Vue.js": ["/js/app.js.map"],
+}
+
+
+def framework_paths(tech: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in tech:
+        out += FRAMEWORK_PATHS.get(t, [])
+    return out
 
 _DANGEROUS_METHODS = {"PUT", "DELETE", "CONNECT", "TRACE", "TRACK",
                       "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK"}
@@ -198,11 +238,19 @@ def recon_service(asset: str, port: int, service: str, timeout: float = 5.0,
         asset, port, use_tls, "GET", "/icepick-no-such-path-9z8y7x", timeout)
     base_len = len(base_body)
 
+    tech = detect_tech(headers, body)
     found_paths = []
-    for p in (paths if paths is not None else INTERESTING_PATHS):
+    dir_listing = ["/"] if is_directory_listing(body) else []
+    if paths is not None:
+        probe = paths
+    else:
+        probe = list(dict.fromkeys(INTERESTING_PATHS + framework_paths(tech)))
+    for p in probe:
         st, _, pbody = _request(asset, port, use_tls, "GET", p, timeout)
         if st is not None and path_is_distinct(st, pbody, base_status, base_len):
             found_paths.append({"path": p, "status": st, "length": len(pbody)})
+            if is_directory_listing(pbody):
+                dir_listing.append(p)
 
     cookies = headers.get("set-cookie")
     return {
@@ -212,9 +260,10 @@ def recon_service(asset: str, port: int, service: str, timeout: float = 5.0,
         "powered_by": headers.get("x-powered-by"),
         "location": headers.get("location"),
         "cookies": [cookies] if cookies else [],
-        "tech": detect_tech(headers, body),
+        "tech": tech,
         "security_headers": analyze_headers(headers, use_tls),
         "methods": {"allow": allow, "dangerous": dangerous_methods(allow)},
         "path_baseline": {"status": base_status, "length": base_len},
         "paths": found_paths,
+        "directory_listing": dir_listing,
     }

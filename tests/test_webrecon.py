@@ -255,3 +255,45 @@ def test_sniff_http_detects_scheme(monkeypatch):
     monkeypatch.setattr(webrecon, "_request",
                         lambda h, p, tls, m, path, t: ((200 if tls else None), {}, b""))
     assert webrecon.sniff_http("h", 8443) == "https"
+
+
+def test_is_directory_listing():
+    from icepick import webrecon
+    assert webrecon.is_directory_listing(b"<html><title>Index of /ftp</title>")
+    assert webrecon.is_directory_listing("<title>Directory listing for /files</title>")
+    assert webrecon.is_directory_listing(b"<title>listing directory /ftp/</title>")  # serve-index
+    assert webrecon.is_directory_listing(b'<a href="../">Parent Directory</a>')
+    assert not webrecon.is_directory_listing(b"<title>OWASP Juice Shop</title>")
+    assert not webrecon.is_directory_listing(None)
+
+
+def test_exposure_findings_classified():
+    from icepick import findings
+    web = {"reachable": True, "security_headers": {"missing": []},
+           "paths": [{"path": "/actuator/env", "status": 200, "length": 500},
+                     {"path": "/api-docs", "status": 200, "length": 400}],
+           "directory_listing": ["/ftp/"]}
+    got = {f[0]: f[2] for f in findings._web_findings({"web": web})}
+    assert got["web.exposure.actuator"] == "high"      # /actuator/env
+    assert got["web.exposure.apidocs"] == "low"
+    assert got["web.exposure.dirlisting"] == "medium"
+
+
+def test_framework_paths_gated_by_tech():
+    from icepick import webrecon
+    assert "/wp-json/wp/v2/users" in webrecon.framework_paths(["WordPress"])
+    assert "/web.config" in webrecon.framework_paths(["ASP.NET"])
+    assert webrecon.framework_paths(["nginx"]) == []       # nothing extra for plain nginx
+
+
+def test_framework_exposure_findings_classified():
+    from icepick import findings
+    web = {"reachable": True, "security_headers": {"missing": []},
+           "paths": [{"path": "/wp-config.php.bak", "status": 200, "length": 9},
+                     {"path": "/wp-json/wp/v2/users", "status": 200, "length": 9},
+                     {"path": "/main.js.map", "status": 200, "length": 9}],
+           "directory_listing": []}
+    got = {f[0]: f[2] for f in findings._web_findings({"web": web})}
+    assert got["web.exposure.secrets"] == "high"           # wp-config backup
+    assert got["web.enum.users"] == "medium"               # REST user enum
+    assert got["web.exposure.sourcemap"] == "low"
