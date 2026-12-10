@@ -235,6 +235,30 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
                 confirm=args.confirm, gentle=args.gentle, credentials=creds)
 
 
+def _deep_tool_status() -> dict[str, bool]:
+    """Presence of the tools the deep-enumeration checks invoke directly."""
+    extra = {a.tool: a.available() for a in tools.ADAPTERS if a.tool != "icepick"}
+    extra["searchsploit"] = tools.searchsploit_available()
+    extra["smbclient"] = tools.smb_spider_available()
+    return extra
+
+
+def _warn_missing_tools(quiet: bool) -> bool:
+    """Before a deep/web run, warn about enumeration tools that aren't installed
+    (their checks are silently skipped otherwise). Returns False if the operator
+    chose to abort; never blocks a non-interactive (quiet) run."""
+    missing = sorted(n for n, ok in _deep_tool_status().items() if not ok)
+    if not missing:
+        return True
+    console.print(f"[yellow]Note:[/yellow] {len(missing)} enumeration tool(s) not found — "
+                  "their checks will be skipped:")
+    console.print(f"  [dim]{', '.join(missing)}[/dim]")
+    console.print("[dim]Kali/Exegol ship these; `icepick doctor` lists everything.[/dim]")
+    if quiet:
+        return True
+    return Confirm.ask("Continue anyway?", default=True)
+
+
 def _cmd_doctor() -> int:
     console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} ({__codename__})")
     probe = AssessmentConfig(name="_doctor", scope=Scope(targets=["127.0.0.1"]))
@@ -247,9 +271,7 @@ def _cmd_doctor() -> int:
     # so check_dependencies can't see them; report them so an operator knows
     # what `enumerate`/`check` will actually be able to run. Each is optional —
     # a missing one only skips its own check.
-    extra = {a.tool: a.available() for a in tools.ADAPTERS if a.tool != "icepick"}
-    extra["searchsploit"] = tools.searchsploit_available()
-    extra["smbclient"] = tools.smb_spider_available()
+    extra = _deep_tool_status()
     console.print("[dim]deep enumeration (enumerate / check):[/dim]")
     for name in sorted(extra):
         if extra[name]:
@@ -304,11 +326,14 @@ def _ask_profile() -> str:
         console.print(f"Profile: [cyan]{names[0]}[/cyan] "
                       f"[dim]— {PROFILES[names[0]]['description']}[/dim]")
         return names[0]
-    default = "safe" if "safe" in names else names[0]
+    default_name = "safe" if "safe" in names else names[0]
     console.print("[bold]Profile[/bold]:")
-    for n in names:
-        console.print(f"  [cyan]{n}[/cyan] [dim]— {PROFILES[n]['description']}[/dim]")
-    return Prompt.ask("Choose profile", choices=names, default=default)
+    for i, n in enumerate(names, 1):
+        console.print(f"  [cyan]{i}[/cyan]) {n:<9}[dim]{PROFILES[n]['description']}[/dim]")
+    choice = Prompt.ask("Choose profile",
+                        choices=[str(i) for i in range(1, len(names) + 1)],
+                        default=str(names.index(default_name) + 1))
+    return names[int(choice) - 1]
 
 
 _PORT_PRESETS = [
@@ -365,7 +390,8 @@ def _cmd_wizard() -> int:
     if not Confirm.ask("Run this assessment?", default=True):
         console.print("[yellow]Cancelled.[/yellow]")
         return 0
-    return _run(cfg, quiet=False, deep=deep)
+    # Full enumeration is opted into as "active" above, so enable active checks too.
+    return _run(cfg, quiet=False, deep=deep, confirm=deep)
 
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
@@ -375,6 +401,10 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
     except (ConfigError, ScopeError) as exc:
         console.print(f"[red]Config error:[/red] {exc}")
         return 2
+
+    if (web or deep) and not _warn_missing_tools(quiet):
+        console.print("[yellow]Cancelled.[/yellow]")
+        return 0
 
     cancel = threading.Event()
     dash = Dashboard(quiet=quiet, console=console)

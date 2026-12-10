@@ -3,6 +3,19 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.8.3] — "Credentials" — 2026-12-10
+
+### Added
+- **Startup tool check.** Before a `--deep`/`--web` run, IcePick lists any enumeration
+  tools that aren't installed (nuclei, ffuf, sqlmap, …) so you know their checks will be
+  skipped — interactively it prompts "Continue anyway?"; a quiet run only notes it.
+
+### Changed
+- **Wizard profile selection is a numbered menu** (like ports), so there's nothing to
+  mistype.
+- **Wizard full enumeration now enables active checks** (`--confirm`), so content
+  discovery / nuclei / etc. actually run where the tools are present.
+
 ## [0.8.2] — "Credentials" — 2026-12-10
 
 ### Fixed
