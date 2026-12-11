@@ -21,11 +21,6 @@ the structured `report.json`, and the Markdown summary. That run found 87 findin
 across 4 hosts and enumerated 66 accounts, with Kerberoastable SPNs, captured
 database hashes, and a reused domain credential.
 
-To record a terminal GIF of a live run (for the top of this README), run
-[`scripts/record-demo.sh`](scripts/record-demo.sh) against an authorised lab
-target; it captures the session with asciinema and renders it with agg, then
-refreshes the example bundle.
-
 ## What it does
 
 **Discover**

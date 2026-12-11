@@ -18,5 +18,3 @@ Kerberoastable SPNs, captured database hashes, and a reused domain credential.
 Everything here is the **redacted** bundle: discovered passwords are masked and
 the operator's full `assessment.json` is not included. Nothing here is sensitive -
 these are public, deliberately vulnerable practice targets.
-
-Regenerate this (and the README demo GIF) with `scripts/record-demo.sh`.
