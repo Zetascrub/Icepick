@@ -6,8 +6,9 @@ A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible
 evidence, and turns observations into structured, report-ready assessment data.
 It is built to be the **first tool you run** on an engagement: aim it at a host
-and watch it enumerate services, match known vulnerabilities, run unauthenticated
-checks, and organise all the evidence for you.
+or range and watch it enumerate services, match known vulnerabilities, run
+unauthenticated and (with your credentials) authenticated checks, locate accounts,
+capture password hashes, and organise all the evidence for you.
 
 See [`Icepick_Design_v0.2.md`](Icepick_Design_v0.2.md) for the design.
 
@@ -29,10 +30,24 @@ See [`Icepick_Design_v0.2.md`](Icepick_Design_v0.2.md) for the design.
   all affected hosts.
 
 **Verify (checks)** — unauthenticated vulnerability checks that gather real evidence:
-- Anonymous FTP, SMB/NFS share enumeration (NSE + `enum4linux-ng`), MySQL empty
-  password, SMTP user enumeration, DNS version/zone-transfer, TLS config, and
-  more. Safe tier by default; `--confirm` enables active checks that trigger a
-  backdoor/exploit to confirm it (vsftpd 2.3.4, UnrealIRCd, distcc, RMI, …).
+- Anonymous FTP, SMB/NFS share enumeration (NSE + `enum4linux-ng` / `netexec`),
+  MySQL/PostgreSQL empty or default credentials (with hash capture), SMTP user
+  enumeration, DNS version/zone-transfer, TLS config, and more. Safe tier by
+  default; `--confirm` enables active checks that trigger a backdoor/exploit to
+  confirm it (vsftpd 2.3.4, UnrealIRCd, distcc, RMI, …).
+
+**Identify (accounts, credentials, hashes)** — map who and what, then capture secrets:
+- An **Active Directory identity model** built from LDAP, NTLM, RPC and Kerberos:
+  domains / forest / DCs, and accounts with flags (disabled, AS-REP-roastable,
+  Kerberoastable, admin), much of it without any credentials.
+- Native (dependency-free) **Kerberos user-enumeration and AS-REP roasting**. With
+  operator-supplied credentials (`--creds-file` / `--cred`, never written to argv
+  or logs): **Kerberoasting**, authenticated SMB / RPC / LDAP enumeration, an **LDAP
+  secret sweep** (passwords in AD attributes + LAPS), and **credential-reuse**
+  detection across hosts (single known cred, never spraying).
+- Captured hashes (Kerberos, NetNTLM, MySQL/PostgreSQL) and recovered credentials
+  are organised into `loot/` with ready-to-run **hashcat** commands. IcePick
+  captures for offline cracking; it never cracks.
 
 **Web recon** — HTTP fingerprinting, security headers, dangerous methods, and a
 **deep directory search** (curated high-signal paths merged with a SecLists
@@ -42,9 +57,14 @@ wordlist) via nuclei / feroxbuster / ffuf / sqlmap / sslscan when installed.
 - Every tool run preserves raw output, exact argv, tool version, timestamps,
   exit code, SHA-256 hashes and the config snapshot.
 - Findings separate **observation / confidence / verification**; a confirmed
-  check upgrades the finding's verification.
-- Exports `assessment.json` + a readable `summary.md`; re-runs diff and preserve
-  history.
+  check upgrades the finding's verification and carries the command that proved
+  it plus its output.
+- Exports the full `assessment.json` (operator data), a readable `summary.md`, a
+  self-contained `report.html` (overview / findings / evidence) and a
+  `NEXT_STEPS.md` advisor; re-runs diff and preserve history.
+- A redacted, platform-agnostic `share/` bundle (a structured `report.json` plus
+  redacted docs) is one safe folder to hand to a third-party reporting tool:
+  captured passwords are masked, full values stay in `assessment.json`.
 
 Tools that aren't installed are reported and skipped — never fatal (graceful
 degradation for a Pi cyberdeck, Kali or Exegol).
@@ -81,12 +101,17 @@ present. A redistributable NVD catalog ships inside the package
 
 ```bash
 icepick doctor                       # report tool availability
+icepick doctor --fix                 # print install commands for missing tools
 
 # Aim-and-enumerate: scan, then auto-launch per-service deep enumeration
 # (web recon + service checks) in one go
 icepick enumerate --target 192.168.56.104 --name lab
 icepick enumerate --target 192.168.56.104 --name lab --confirm   # + active checks
 icepick scan --target 192.168.56.104 --name lab --deep           # equivalent
+
+# Credentialed enumeration (secrets read from a file/env, never logged)
+icepick scan --target 192.168.56.10 --name dc --deep --creds-file creds.yaml
+icepick creds                        # list configured credentials (redacted)
 
 # Full control
 icepick scan --scope scope.txt --name lab --ports all --udp
@@ -98,6 +123,7 @@ icepick check <id> --confirm         # service checks only
 icepick verify <id>                  # corroborate observations
 icepick recheck <id>                 # re-run and diff
 icepick findings <id>                # list consolidated findings
+icepick report <id> [<id> ...]       # (re)build the report, or combine assessments
 icepick import nvd                   # (re)build the offline CVE catalog
 ```
 
@@ -125,7 +151,8 @@ limits:
 ```
 
 Output lands in `runs/<assessment_id>/`: `config.yaml`, `assessment.json`,
-`summary.md`, and `evidence/`.
+`summary.md`, `report.html`, `NEXT_STEPS.md`, `evidence/`, `loot/` (captured
+hashes and credentials) and a redacted `share/` bundle.
 
 > **Authorised use only.** IcePick is for systems you own or are explicitly
 > authorised to test. Active checks (`--confirm`) trigger real exploits/backdoors
