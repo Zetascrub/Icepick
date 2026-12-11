@@ -1,4 +1,4 @@
-"""Nmap service-enumeration module — the v0.1 `enumerate_services` capability.
+"""Nmap service-enumeration module - the v0.1 `enumerate_services` capability.
 
 Builds a bounded nmap argv (no shell interpolation), runs it with a hard
 timeout, preserves raw XML + stderr as evidence, and parses the XML into
@@ -109,6 +109,10 @@ def parse_nmap_xml(xml_text: str) -> ScanResult:
     return ScanResult(assets=assets)
 
 
+# Below this host count a ping pre-pass isn't worth the extra nmap round-trip.
+_DISCOVERY_MIN_HOSTS = 8
+
+
 class NmapServiceEnum:
     id = "nmap_service_enum"
     version = "0.1.0"
@@ -144,7 +148,7 @@ class NmapServiceEnum:
 
     def _scan_pass(self, ctx: ModuleContext, argv: list[str], suffix: str):
         """Run one nmap pass; return (result, execution, status, message, timed_out).
-        Does not emit 'service' events — the caller does, for the final result."""
+        Does not emit 'service' events - the caller does, for the final result."""
         exec_id = f"{self.id}-{suffix}-{ctx.run_id}" if suffix else f"{self.id}-{ctx.run_id}"
         ws = ctx.workspace
         overall_timeout = ctx.host_timeout * len(ctx.targets) + 120
@@ -173,7 +177,7 @@ class NmapServiceEnum:
             # host's ports are then incomplete, so never call this "completed".
             status = "partial"
             message = (f"host(s) {', '.join(stalled)} hit --host-timeout "
-                       f"({ctx.host_timeout}s); results incomplete — raise host_timeout")
+                       f"({ctx.host_timeout}s); results incomplete - raise host_timeout")
         elif exit_code == 0:
             status = "completed"
             message = None
@@ -197,6 +201,21 @@ class NmapServiceEnum:
         targets_path.parent.mkdir(parents=True, exist_ok=True)
         targets_path.write_text("\n".join(ctx.targets) + "\n", encoding="utf-8")
         tf = str(targets_path)
+
+        # Large scope: ping-sweep first so the heavy scan only touches responding
+        # hosts. Without it, host_timeout * targets budgets hours for a mostly-dead
+        # /24 and every live host still gets a full -sV pass. Only narrow to a strict
+        # subset (never to zero), so a scope where discovery finds all/none is scanned
+        # whole. shortcut: a host that blocks every -sn probe but has open ports is
+        # dropped - raise _DISCOVERY_MIN_HOSTS or pass a smaller scope to force a full
+        # scan of such a target.
+        if len(ctx.targets) >= _DISCOVERY_MIN_HOSTS:
+            live = self._discover_live(ctx, tf)
+            if live is not None and 0 < len(live) < len(ctx.targets):
+                ctx.emit({"type": "phase", "phase": "discovery",
+                          "message": f"{len(live)} of {len(ctx.targets)} host(s) responding"})
+                ctx.targets = live
+                targets_path.write_text("\n".join(live) + "\n", encoding="utf-8")
 
         ctx.emit({"type": "phase", "phase": "scan",
                   "message": f"Enumerating services on {len(ctx.targets)} target(s)"})
@@ -225,6 +244,21 @@ class NmapServiceEnum:
         r, ex, st, msg, _ = self._scan_pass(ctx, self._build_argv(ctx, tf), "")
         self._emit_services(ctx, r)
         return ModuleResult(result=r, executions=[ex], status=st, message=msg)
+
+    def _discover_live(self, ctx: ModuleContext, tf: str) -> list[str] | None:
+        """Fast ping/ARP sweep (-sn) to find responding hosts; returns their
+        addresses, or None if discovery failed (caller then scans the full list)."""
+        argv = ["nmap", "-sn", "-T4", "--stats-every", "5s", "-oX", "-", "-iL", tf]
+        ctx.emit({"type": "command", "argv": argv})
+        overall = min(len(ctx.targets) * 2 + 60, 1800)
+        stdout, _stderr, _rc, timed_out = self._invoke(argv, overall, ctx)
+        if timed_out or not stdout.strip():
+            return None
+        try:
+            res = parse_nmap_xml(stdout)
+        except ET.ParseError:
+            return None
+        return [a.address for a in res.assets if a.status == "up"]
 
     @staticmethod
     def _emit_services(ctx: ModuleContext, result: ScanResult) -> None:

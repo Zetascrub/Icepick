@@ -8,11 +8,11 @@ Two halves:
   * ``extract_from_ldap`` runs at *check* time, inside ``checks.run_check``, over
     the full NSE output (the stored excerpt is truncated, so parsing later would
     miss the rootDSE tail). It returns a compact facts dict attached to the check
-    result — never the raw directory dump.
+    result - never the raw directory dump.
   * ``build_identity`` runs at *render* time, merging those per-check facts across
     every observation (each DC contributes its own rootDSE) into one model.
 
-Pure data over the stored view — no network, no new tools — so it works wherever
+Pure data over the stored view - no network, no new tools - so it works wherever
 LDAP/AD enumeration already ran. Kerberos and enum4linux feed the same model in
 later slices; their harvesters only need to emit the same compact facts shape.
 """
@@ -90,7 +90,7 @@ def _rootdse_facts(text: str) -> dict:
 
     domain = _dn_to_dns(first("defaultNamingContext"))
     if not domain:
-        # ldapServiceName is 'domain:dc$@REALM' — the part before ':' is the domain.
+        # ldapServiceName is 'domain:dc$@REALM' - the part before ':' is the domain.
         domain = (first("ldapServiceName").split(":", 1)[0] or "").lower()
     facts: dict = {"domain": domain,
                    "forest_root": _dn_to_dns(first("rootDomainNamingContext")),
@@ -155,7 +155,7 @@ _NTLM_FIELD = re.compile(r"^\s*([A-Za-z_]+):\s*(.+?)\s*$", re.M)
 def extract_from_ntlm(outputs: dict[str, str]) -> dict | None:
     """Compact identity facts from an ``*-ntlm-info`` NSE script (rdp/mssql/http/
     smb/…). The NTLM CHALLENGE leaks the AD domain, DNS domain, forest (tree)
-    name, computer FQDN and OS build unauthenticated — even on NLA-hardened hosts.
+    name, computer FQDN and OS build unauthenticated - even on NLA-hardened hosts.
     Returns a Windows-host record plus the domain/forest facts; None if absent."""
     kv: dict[str, str] = {}
     for m in _NTLM_FIELD.finditer("\n".join(outputs.values())):
@@ -211,6 +211,51 @@ def _merge_facts(domains: dict[str, DomainInfo], accounts: dict[tuple, Account],
                 existing["sources"].append(source)
 
 
+def _fqdn_for(domain: str, fqdns: set[str]) -> str:
+    """Canonicalise a domain to its FQDN when one was observed: a NetBIOS/short name
+    (e.g. NORTH) maps to the FQDN whose first label matches (north.sevenkingdoms.local).
+    Dotted names and the parent domain (sevenkingdoms.local) are left as-is, so only
+    different spellings of the *same* domain collapse, never distinct domains."""
+    d = (domain or "").lower()
+    if not d or "." in d:
+        return d
+    for f in fqdns:
+        if f.split(".", 1)[0] == d:
+            return f
+    return d
+
+
+def _normalize_accounts(accounts: dict[tuple, Account], fqdns: set[str]
+                        ) -> dict[tuple, Account]:
+    merged: dict[tuple, Account] = {}
+    for acc in accounts.values():
+        acc.domain = _fqdn_for(acc.domain, fqdns)
+        m = merged.get(acc.key)
+        if m is None:
+            merged[acc.key] = acc
+        else:                                    # same identity, different spelling
+            m.flags += acc.flags
+            m.sources += acc.sources
+            m.rid = m.rid or acc.rid
+    return merged
+
+
+def _normalize_domains(domains: dict[str, DomainInfo], fqdns: set[str]
+                       ) -> dict[str, DomainInfo]:
+    merged: dict[str, DomainInfo] = {}
+    for di in domains.values():
+        di.domain = _fqdn_for(di.domain, fqdns)
+        m = merged.get(di.domain)
+        if m is None:
+            merged[di.domain] = di
+        else:
+            m.forest_root = m.forest_root or di.forest_root
+            m.functional_level = m.functional_level or di.functional_level
+            m.dcs += di.dcs
+            m.naming_contexts += di.naming_contexts
+    return merged
+
+
 def build_identity(observations: list[dict]) -> dict:
     """Consolidate per-check identity facts across all observations into one model.
 
@@ -229,6 +274,12 @@ def build_identity(observations: list[dict]) -> dict:
                 _merge_facts(domains, accounts, computers, facts, c.get("check_id", "?"))
     if not domains and not accounts and not computers:
         return {}
+    # Collapse NetBIOS/short domain spellings into the matching FQDN so one domain
+    # is not counted several ways (the NORTH / north / north.sevenkingdoms.local dupe).
+    fqdns = {d.lower() for d in
+             [*domains, *(a.domain for a in accounts.values())] if "." in (d or "")}
+    accounts = _normalize_accounts(accounts, fqdns)
+    domains = _normalize_domains(domains, fqdns)
     return {
         "domains": [domains[k].to_dict() for k in sorted(domains)],
         "accounts": [accounts[k].to_dict()

@@ -1,8 +1,8 @@
-"""Explicit verification of observations (design §8 — Ghost Protocol).
+"""Explicit verification of observations (design §8 - Ghost Protocol).
 
 Auto-verification does an independent, lightweight corroboration of a tracked
 service: a direct TCP connect and banner read, compared against what nmap
-reported. This is a second, separate signal from the nmap -sV hint — it never
+reported. This is a second, separate signal from the nmap -sV hint - it never
 asserts a vulnerability, only whether the service is independently reachable and
 its identity corroborated.
 
@@ -44,12 +44,12 @@ def decide(obs: dict, reachable: bool, banner: str) -> tuple[str, str]:
     """Return (verification_status, note) for a tracked observation."""
     if not reachable:
         return "not_verified", "port not reachable during verification"
-    # Only product/version corroborate identity — the bare service name (e.g.
+    # Only product/version corroborate identity - the bare service name (e.g.
     # "http") would confirm any reachable service of that kind and over-claim.
     tokens = [t for t in (obs.get("product"), obs.get("version")) if t]
     low = banner.lower()
     for tok in tokens:
-        # Version tokens like "4.7p1 Debian 8ubuntu1" — match the leading atom.
+        # Version tokens like "4.7p1 Debian 8ubuntu1" - match the leading atom.
         # Require >= 3 chars so a stray short atom can't match coincidentally.
         atom = str(tok).split()[0].lower()
         if len(atom) >= 3 and atom in low:

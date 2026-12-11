@@ -10,7 +10,7 @@ no PA-ENC-TIMESTAMP for a candidate principal and read how the KDC answers.
                                            AS-REP is AS-REP-roastable (offline-crackable)
 
 No password is ever sent, so this cannot lock accounts out (unlike a spray). It is
-read-only enumeration — not evasion, not exploitation. The AS-REQ is built and the
+read-only enumeration - not evasion, not exploitation. The AS-REQ is built and the
 reply classified with a tiny hand-rolled DER codec (no external Kerberos library),
 mirroring the native MongoDB/Elasticsearch probes already in the project.
 """
@@ -215,9 +215,9 @@ def extract_asrep_hash(resp: bytes, user: str, realm: str) -> str | None:
         _, cipher, _ = _read_tlv(cipher_ctx, 0)          # OCTET STRING content
     except (IndexError, ValueError):
         return None
-    if etype == 23:                                      # RC4 — hashcat 18200
+    if etype == 23:                                      # RC4 - hashcat 18200
         return f"$krb5asrep$23${user}@{realm}:{cipher[:16].hex()}${cipher[16:].hex()}"
-    if etype in (17, 18):                                # AES — tag etype for the operator
+    if etype in (17, 18):                                # AES - tag etype for the operator
         return f"$krb5asrep${etype}${user}@{realm}:{cipher.hex()}"
     return None
 

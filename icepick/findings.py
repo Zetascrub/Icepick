@@ -1,10 +1,10 @@
-"""Correlation and finding consolidation (design §4.3, §8 — Signal Noise).
+"""Correlation and finding consolidation (design §4.3, §8 - Signal Noise).
 
 Observations are evaluated against a small, transparent, hand-authored ruleset
 (no CVE/vuln database, no third-party plugin content). Each rule match becomes a
 Finding; matches that share a (rule, signature) consolidate across hosts into one
 Finding listing every affected asset, while distinct rules/signatures stay
-separate (design §4.3). Severity comes from the rule — these are exposure and
+separate (design §4.3). Severity comes from the rule - these are exposure and
 hygiene findings, never asserted CVEs.
 """
 from __future__ import annotations
@@ -88,9 +88,9 @@ _reg(["netbios-ssn", "microsoft-ds", "smb"], "exposed.smb", "exposed", "medium",
 
 # --- legacy / end-of-life version floors (product substring -> (major, minor)) ---
 # Below the floor is flagged as legacy/EOL. A small static list of well-known
-# floors — NOT a CVE feed; version is a hint (design §8).
+# floors - NOT a CVE feed; version is a hint (design §8).
 _VERSION_FLOORS: dict[str, tuple[int, int]] = {
-    # "apache httpd" only — a bare "apache" key would also catch "Apache Tomcat".
+    # "apache httpd" only - a bare "apache" key would also catch "Apache Tomcat".
     "apache httpd": (2, 4),
     "openssh": (8, 0),
     "samba": (4, 0),
@@ -332,6 +332,15 @@ def _affected_ref(obs: dict, detail: str | None = None) -> dict:
 _CHECK_META: dict[str, tuple[str, str]] = {
     "tls_native": ("low", "Renew/replace the certificate and disable deprecated TLS "
                    "protocols (TLS 1.1 and older); use sslscan for a full cipher audit."),
+    "netexec_smb": ("low", "Restrict anonymous/null SMB access; require SMB signing and "
+                    "disable SMBv1."),
+    "mysql_hashes": ("high", "Rotate every MySQL account password and set a strong root "
+                     "password; the stored password hashes are now crackable offline."),
+    "postgres_hashes": ("high", "Rotate every PostgreSQL account password and replace the "
+                        "default postgres login; the pg_shadow hashes are crackable offline."),
+    "ldap_secrets": ("high", "Remove credentials stored in AD attributes "
+                     "(description/info/userPassword) and restrict who can read LAPS "
+                     "passwords; rotate every exposed password."),
     "ftp_vsftpd_backdoor": ("critical", "Rebuild the host; a backdoored vsftpd "
                             "indicates compromise."),
     "irc_unrealircd_backdoor": ("critical", "Remove the trojaned UnrealIRCd; "
@@ -360,7 +369,7 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                        "their AS-REP can be requested unauthenticated and cracked "
                        "offline (AS-REP roasting)."),
     "rdp_ntlm_info": ("low", "The RDP service discloses the AD domain, computer "
-                      "name and OS build via unauthenticated NTLM negotiation — "
+                      "name and OS build via unauthenticated NTLM negotiation - "
                       "largely inherent to the protocol. Restrict RDP exposure to "
                       "trusted networks (VPN) and keep NLA enabled."),
     "mssql_ntlm_info": ("low", "The MSSQL service discloses the AD domain, computer "
@@ -378,7 +387,7 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "smb_authed": ("medium", "An authenticated user can read these shares; review them "
                    "for secrets (scripts, configs, credentials) and apply "
                    "least-privilege share/NTFS permissions."),
-    "cred_reuse": ("high", "This credential authenticates to multiple hosts — a single "
+    "cred_reuse": ("high", "This credential authenticates to multiple hosts - a single "
                    "compromised account grants lateral reach. Use unique per-host "
                    "local accounts (LAPS) and tier administrative credentials."),
     "smb_enum": ("low", "Restrict anonymous SMB access; confirm shares are intended."),
@@ -453,7 +462,7 @@ def _rollup_severity(base: str, detail) -> str:
 
 
 def _check_findings(obs: dict):
-    """Yield a finding tuple per confirmed check — latest entry per check_id, so
+    """Yield a finding tuple per confirmed check - latest entry per check_id, so
     re-running `icepick check` (which appends to obs["checks"]) doesn't double-count."""
     latest: dict[str, dict] = {}
     for c in obs.get("checks", []):
@@ -470,7 +479,7 @@ def _check_findings(obs: dict):
 def _exploit_lead(obs: dict):
     """Yield an exploit-availability lead from a recorded searchsploit result.
 
-    A lead on the *suspected* version — the finding inherits the observation's
+    A lead on the *suspected* version - the finding inherits the observation's
     verification (so it rolls up as suspected, never 'confirmed'), and never
     claims the host is vulnerable, only that a public exploit exists for the line.
     """
@@ -490,7 +499,7 @@ def _exploit_lead(obs: dict):
     # certain fact: a public exploit exists for the version line.
     yield ("exploit.available", "exploit", "high",
            f"Public exploit available for {sig}",
-           "Confirm the running version, then prioritise patching — a public "
+           "Confirm the running version, then prioritise patching - a public "
            "exploit sharply lowers the effort to compromise.",
            sig, detail, latest.get("refs") or [])
 
@@ -498,7 +507,7 @@ def _exploit_lead(obs: dict):
 def _cve_findings(obs: dict):
     """Yield (rule_id, category, severity, title, fix, signature, detail, refs) for
     each product+version in the observation that matches the NVD catalog. A match
-    is a version hint, not a confirmation (design §8) — the finding inherits the
+    is a version hint, not a confirmation (design §8) - the finding inherits the
     observation's suspected/not_verified status."""
     for rep in cve.observation_cves(obs):
         yield ("cve.version", "cve", rep["severity"], rep["title"],
@@ -534,7 +543,7 @@ def _correlate_cve(f: Finding, obs_by_key: dict[str, dict]) -> None:
             "do not themselves prove the specific CVE is exploitable.")
     else:
         f.notes.append(
-            "Needs manual verification — version-based hint only; no independent "
+            "Needs manual verification - version-based hint only; no independent "
             "signal corroborates this CVE on the host.")
 
 
@@ -603,7 +612,7 @@ def _rollup_verification(affected: list[dict], verified_count: int) -> str:
     """Honest finding-level status across affected observations.
 
     ``confirmed`` only if every affected asset is confirmed; ``partial`` if some
-    (but not all) are — never claim a whole finding confirmed off one host.
+    (but not all) are - never claim a whole finding confirmed off one host.
     Otherwise fall back to the strongest non-confirmed signal present.
     """
     total = len(affected)

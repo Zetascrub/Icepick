@@ -1,8 +1,8 @@
-"""Next-steps advisor — the offline "what to try next" playbook.
+"""Next-steps advisor - the offline "what to try next" playbook.
 
 Turns the services and findings IcePick already gathered into an operator-facing
 ``NEXT_STEPS.md``: confirmed quick wins first, then per-service enumeration
-guidance with ready-to-run commands. Deterministic and offline — static,
+guidance with ready-to-run commands. Deterministic and offline - static,
 versioned data, the same on a Pi as on a full Kali box. It only *suggests*; it
 never authenticates, brute-forces or exploits.
 
@@ -32,7 +32,7 @@ class Rule:
 
 SERVICE_RULES: dict[str, Rule] = {
     "ssh": Rule("SSH enumeration",
-        "Remote admin surface — weak passwords, exposed keys and old versions are footholds.",
+        "Remote admin surface - weak passwords, exposed keys and old versions are footholds.",
         [Step("Fingerprint version, auth methods and algorithms.",
               modern="nmap -p{port} --script ssh2-enum-algos,ssh-auth-methods {target}",
               classic="ssh -v {target} -p {port}")]),
@@ -42,7 +42,7 @@ SERVICE_RULES: dict[str, Rule] = {
               modern="nmap -p{port} --script ftp-anon,ftp-syst {target}",
               classic="ftp {target} {port}")]),
     "http": Rule("Web enumeration",
-        "Largest attack surface — hidden content, tech stack and app bugs lead to footholds.",  # noqa: E501
+        "Largest attack surface - hidden content, tech stack and app bugs lead to footholds.",  # noqa: E501
         [Step("Content discovery (directories, files, backups).",
               modern=("feroxbuster -u {url} -w "
                       "/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt"),
@@ -85,7 +85,7 @@ SERVICE_RULES: dict[str, Rule] = {
               classic="psql -h {target} -p {port} -U postgres",
               exploit="msfconsole -q -x 'use auxiliary/scanner/postgres/postgres_login'")]),
     "telnet": Rule("Telnet enumeration",
-        "Cleartext protocol — credentials can be sniffed and devices often ship default logins.",
+        "Cleartext protocol - credentials can be sniffed and devices often ship default logins.",
         [Step("Connect, read the banner, note the device/OS for a default-credential lookup.",
               classic="telnet {target} {port}")]),
     "vnc": Rule("VNC enumeration",
@@ -107,7 +107,7 @@ SERVICE_RULES: dict[str, Rule] = {
         "Maps RPC programs (NFS, NIS, …) that reveal further services to attack.",
         [Step("Query the portmapper for registered programs.", classic="rpcinfo -p {target}")]),
     "rservices": Rule("Berkeley r-services",
-        "rsh/rlogin/rexec trust .rhosts — a '+ +' entry grants passwordless access.",
+        "rsh/rlogin/rexec trust .rhosts - a '+ +' entry grants passwordless access.",
         [Step("Try rlogin as common users; check for trust.",
               classic="rlogin -l root {target} ; rsh {target} id")]),
 }
@@ -151,7 +151,7 @@ def render_next_steps(view: dict) -> str:
     assets = view.get("assets", [])
     findings = view.get("findings", [])
     L = ["# Next steps", "",
-         "Operator guidance generated from this run. Suggestions only — nothing here "
+         "Operator guidance generated from this run. Suggestions only - nothing here "
          "was executed against the targets. Run only what you are authorised to.", ""]
 
     # Quick wins: confirmed findings first, then other high/critical ones.
@@ -166,7 +166,7 @@ def render_next_steps(view: dict) -> str:
         for f in quick:
             tag = ("CONFIRMED" if f.get("verification") == "confirmed"
                    else f.get("severity", "").upper())
-            where = ", ".join(sorted({a["asset"] for a in f.get("affected", [])})) or "—"
+            where = ", ".join(sorted({a["asset"] for a in f.get("affected", [])})) or "-"
             L.append(f"- **[{tag}] {f['title']}** ({where})")
             L.append(f"  - {f['remediation']}")
             if f.get("references"):
@@ -182,7 +182,7 @@ def render_next_steps(view: dict) -> str:
             name = svc.get("name") or "unknown"
             rule = service_rule(name)
             head = f"{svc['port']}/{svc.get('protocol', 'tcp')} {name}"
-            L.append(f"#### {head}" + (f" — {rule.title}" if rule else ""))
+            L.append(f"#### {head}" + (f" - {rule.title}" if rule else ""))
             if rule:
                 L.append(f"_{rule.why}_")
                 _render_steps(L, rule.steps, asset["address"], svc["port"], name)

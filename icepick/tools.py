@@ -1,10 +1,10 @@
-"""External-tool verification adapters — v0.5.1 (Live Wire, continued).
+"""External-tool verification adapters - v0.5.1 (Live Wire, continued).
 
 Each adapter wraps a mature tool (nuclei, feroxbuster/ffuf, sqlmap, sslscan)
 behind the same check-result shape as the NSE checks in `checks.py`, so
 `icepick check` runs them uniformly. Safe adapters run by default; active
 (intrusive) ones run only with confirm=True. A tool that is not installed is
-reported as unavailable and skipped — never fatal.
+reported as unavailable and skipped - never fatal.
 """
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ class NucleiAdapter(_Base):
 
     def run(self, asset, port, service, timeout, gentle=False):
         url = web_url(asset, port, service)
-        # Detection-only tags (no payload-sending sqli/xss/rce/ssrf — those are
+        # Detection-only tags (no payload-sending sqli/xss/rce/ssrf - those are
         # the active tier / sqlmap). Bounding also keeps the run inside the
         # per-check timeout; a full template run is far too slow.
         argv = ["nuclei", "-u", url, "-jsonl", "-silent", "-nc",
@@ -315,7 +315,7 @@ class NativeTlsAdapter(_Base):
         probs = tlscheck.issues(data)
         neg = data.get("negotiated") or {}
         summary = "; ".join(t for _, t in probs) or "no TLS issues detected"
-        output = f"{neg.get('protocol')} / {neg.get('cipher')} — {summary}"
+        output = f"{neg.get('protocol')} / {neg.get('cipher')} - {summary}"
         worst = min((s for s, _ in probs), default=None,
                     key=lambda s: _SEV_RANK.index(s) if s in _SEV_RANK else 9)
         detail = ([worst] if worst else []) + [t for _, t in probs]
@@ -391,7 +391,7 @@ def _parse_enum4linux_json(path: str):
     """(shares, users, os, accounts) from an enum4linux-ng JSON file; empty on error.
 
     enum4linux-ng keys ``users`` by *username* for a workgroup/Samba host but by
-    *RID* (with the name inside the value) when it RID-cycles a domain — so the old
+    *RID* (with the name inside the value) when it RID-cycles a domain - so the old
     `users.keys()` showed bare RIDs on AD (the v0.7 bug). Resolve the real username
     from the value, keep the RID, and strip any ``DOMAIN\\`` prefix for the domain.
     """
@@ -460,6 +460,105 @@ class Enum4linuxAdapter(_Base):
         return res
 
 
+_NXC_LINE = re.compile(r"^SMB\s+\S+\s+\d+\s+\S+\s+(.*)$")
+_NXC_BANNER = re.compile(
+    r"\(name:(?P<name>[^)]*)\).*?\(domain:(?P<domain>[^)]*)\)"
+    r"(?:.*?\(signing:(?P<signing>\w+)\))?(?:.*?\(SMBv1:(?P<smbv1>\w+)\))?"
+    r"(?:.*?\(Null Auth:(?P<nullauth>\w+)\))?")
+
+
+def _parse_nxc_smb(output: str) -> dict:
+    """netexec SMB output -> {os, name, domain, signing, smbv1, shares, users}.
+    Lines are 'SMB <host> <port> <netbios> <message>'; sections are introduced by
+    '[*]/[+] Enumerated ...' markers. shortcut: column layout parsing, loose by
+    design - revisit if a future nxc release reshapes the share/user rows."""
+    out: dict = {"os": None, "name": None, "domain": None, "signing": None,
+                 "smbv1": None, "null_auth": None, "shares": [], "users": []}
+    section = None
+    for line in output.splitlines():
+        m = _NXC_LINE.match(line.strip())
+        if not m:
+            continue
+        msg = m.group(1).strip()
+        if msg.startswith("[*]") and "(name:" in msg:
+            b = _NXC_BANNER.search(msg)
+            if b:
+                out["name"] = b.group("name")
+                out["domain"] = b.group("domain")
+                tf = {"True": True, "False": False}
+                out["signing"] = tf.get(b.group("signing"))
+                out["smbv1"] = tf.get(b.group("smbv1"))
+                out["null_auth"] = tf.get(b.group("nullauth"))
+                out["os"] = msg[3:msg.index("(name:")].strip().lstrip("* ")
+            continue
+        low = msg.lower()
+        if "enumerated shares" in low:
+            section = "shares"
+            continue
+        if "enumerated domain user" in low or "enumerated users" in low:
+            section = "users"
+            continue
+        if msg.startswith(("[*]", "[+]", "[-]")):
+            section = None
+            continue
+        if section == "shares":
+            tok = msg.split()
+            if tok and tok[0].lower() not in ("share", "-----"):
+                out["shares"].append(tok[0])
+        elif section == "users" and "\\" in msg:
+            out["users"].append(msg.split()[0])
+    return out
+
+
+class NetexecSmbAdapter(_Base):
+    """Null-session SMB enumeration with netexec (nxc): shares, users, and the
+    signing / SMBv1 posture. Read-only anonymous bind - no password guessing, so
+    no lockout risk. Complements enum4linux-ng (whichever is installed)."""
+    id = "netexec_smb"
+    tool = "nxc"
+    title = "SMB enumeration (netexec)"
+    module = "netexec_smb"
+
+    def applies(self, service, port):
+        return (service or "").lower() in _SMB or port in _SMB_PORTS
+
+    def run(self, asset, port, service, timeout, gentle=False):
+        argv = ["nxc", "smb", asset, "--port", str(port), "-u", "", "-p", "",
+                "--shares", "--users", "--pass-pol"]
+        started = _now()
+        out, err, code = _run(argv, timeout)
+        p = _parse_nxc_smb(out)
+        lines, detail = [], []
+        if p["os"]:
+            lines.append(f"OS: {p['os']}")
+        if p["shares"]:
+            lines.append("shares: " + ", ".join(p["shares"]))
+            detail += p["shares"]
+        if p["users"]:
+            lines.append(f"users ({len(p['users'])}): " + ", ".join(p["users"][:30]))
+            detail += p["users"]
+        if p["signing"] is False:
+            lines.append("SMB signing not required")
+            detail += ["medium", "signing:off"]
+        if p["smbv1"] is True:
+            lines.append("SMBv1 enabled")
+            detail += ["medium", "SMBv1"]
+        if p["null_auth"] is True:
+            lines.append("null authentication accepted")
+            detail += ["low", "null-auth"]
+        verdict = "confirmed" if (p["shares"] or p["users"] or p["signing"] is False
+                                  or p["smbv1"] or p["null_auth"]) else "inconclusive"
+        res = self._result(argv, out, err, code, started, verdict,
+                           _excerpt(lines) or "no null-session SMB data", detail)
+        if p["users"] and p["domain"]:                 # feed the identity model
+            accounts = [{"username": u.split("\\", 1)[-1], "domain": p["domain"],
+                         "rid": None, "flags": [], "sources": ["nxc_smb_null"]}
+                        for u in p["users"]]
+            res["identity"] = {"domain": p["domain"], "naming_contexts": [],
+                               "accounts": accounts}
+        return res
+
+
 class DnsReconAdapter(_Base):
     id = "dns_recon"
     tool = "dig"
@@ -499,7 +598,7 @@ _MONGO_PORTS = {27017, 27018, 27019}
 
 
 def _mongo_request() -> bytes:
-    """An OP_MSG (2013) carrying {listDatabases:1, $db:"admin"} — a command that
+    """An OP_MSG (2013) carrying {listDatabases:1, $db:"admin"} - a command that
     needs the listDatabases privilege, so an auth-enabled server rejects it
     unauthenticated while an open one answers. OP_MSG works on MongoDB 3.6+,
     unlike the legacy OP_QUERY the mongodb-info NSE uses (gone in 5.1+)."""
@@ -576,7 +675,7 @@ _ELASTIC_PORTS = {9200, 9201}
 
 def _http_get(host: str, port: int, path: str, timeout: float) -> tuple[int, str]:
     """Minimal plaintext HTTP/1.0 GET -> (status, body). (0, "") on any failure.
-    shortcut: plaintext only — a TLS-secured Elasticsearch (which almost always
+    shortcut: plaintext only - a TLS-secured Elasticsearch (which almost always
     also requires auth) won't parse and stays inconclusive, which is correct."""
     try:
         with socket.create_connection((host, port), timeout) as s:
@@ -634,7 +733,7 @@ class ElasticsearchUnauthAdapter(_Base):
 # Default-credentials sweep (v0.6). Validates a small curated list of
 # service-general default logins via netexec (nxc), non-destructively (auth
 # only). Deliberately limited to DB/service protocols where repeated failures
-# do NOT lock accounts — NOT domain SMB/LDAP/RDP/WinRM, where a sweep could lock
+# do NOT lock accounts - NOT domain SMB/LDAP/RDP/WinRM, where a sweep could lock
 # out real users. shortcut: MSSQL only for now; add a protocol by extending
 # _DEFAULT_CREDS + _DEFAULT_CRED_PROTO once its lockout-safety is confirmed.
 _DEFAULT_CREDS: dict[str, list[tuple[str, str]]] = {
@@ -653,7 +752,7 @@ _DEFAULT_CRED_ARGS: dict[str, list[str]] = {"mssql": ["--local-auth"]}
 class DefaultCredsAdapter(_Base):
     """Confirm default/weak service credentials by actually authenticating with
     a tiny curated list (active tier). A success turns an exposed-service hint
-    into a confirmed finding — the whole point of v0.6's confidence work."""
+    into a confirmed finding - the whole point of v0.6's confidence work."""
     id = "default_creds"
     tool = "nxc"
     title = "Default credentials"
@@ -684,7 +783,7 @@ class DefaultCredsAdapter(_Base):
                 shown = f"{proto} {user}:{pw or '<blank>'}"
                 admin = " (admin)" if "Pwn3d!" in out else ""
                 return self._result(argv, "\n".join(transcript), err, code, started,
-                                    "confirmed", f"default credentials — {shown}{admin}",
+                                    "confirmed", f"default credentials - {shown}{admin}",
                                     [f"{shown}{admin}"])
         return self._result(argv_used, "\n".join(transcript), "", 0, started,
                             "inconclusive", "no default credentials accepted", [])
@@ -697,7 +796,8 @@ def _nxc_success(output: str) -> bool:
 
 ADAPTERS: tuple[_Base, ...] = (
     NucleiAdapter(), ContentDiscoveryAdapter(), SqlmapAdapter(), SslscanAdapter(),
-    NativeTlsAdapter(), Enum4linuxAdapter(), DnsReconAdapter(), ScreenshotAdapter(),
+    NativeTlsAdapter(), Enum4linuxAdapter(), NetexecSmbAdapter(),
+    DnsReconAdapter(), ScreenshotAdapter(),
     MongoDbUnauthAdapter(), ElasticsearchUnauthAdapter(), DefaultCredsAdapter(),
 )
 
@@ -741,6 +841,50 @@ def postgres_databases(host: str, port: int = 5432, timeout: float = 20) -> dict
             "exit_code": code if code is not None else 1}
 
 
+def mysql_hashes(host: str, port: int = 3306, timeout: float = 20) -> dict:
+    """Dump mysql.user password hashes over the empty-root login, for OFFLINE
+    cracking. The hash column is authentication_string (5.7+) or password (<=5.6),
+    so try the modern one and fall back. Hashcat -m 300 wants the 40-hex without
+    MySQL's leading '*', so strip it."""
+    def q(col: str) -> str:
+        return (f"SELECT CONCAT(user,0x3a,{col}) FROM mysql.user "
+                f"WHERE {col} IS NOT NULL AND {col}<>'';")
+    base = ["mysql", "-h", host, "-P", str(port), "-u", "root", "--skip-ssl", "-N", "-e"]
+    started = _now()
+    out, err, code = _run(base + [q("authentication_string")], timeout)
+    if code != 0:
+        out, err, code = _run(base + [q("password")], timeout)
+    rows = [ln.strip() for ln in out.splitlines() if ln.strip() and ":" in ln] if code == 0 else []
+    users = [r.split(":", 1)[0] for r in rows]
+    hashes_out = [h for h in (r.split(":", 1)[1].lstrip("*") for r in rows) if h]
+    return {"users": users, "hashes": hashes_out, "argv": base + ["<mysql.user dump>"],
+            "raw": out + (("\n" + err) if err else ""), "started_at": started,
+            "ended_at": _now(), "exit_code": code if code is not None else 1}
+
+
+def postgres_hashes(host: str, port: int = 5432, timeout: float = 20) -> dict:
+    """Dump pg_shadow hashes over the default postgres superuser login, for OFFLINE
+    cracking. Emit the hashcat -m 12 format 'md5<hash>:<user>'."""
+    uri = f"postgresql://postgres:postgres@{host}:{port}/postgres"
+    argv = ["psql", uri, "-At", "-F", ":", "-c",
+            "SELECT passwd, usename FROM pg_shadow WHERE passwd IS NOT NULL;"]
+    started = _now()
+    out, err, code = _run(argv, timeout)
+    users, hashes_out = [], []
+    if code == 0:
+        for ln in out.splitlines():
+            ln = ln.strip()
+            if ":" not in ln:
+                continue
+            passwd, usename = ln.split(":", 1)
+            if passwd.startswith("md5"):
+                hashes_out.append(f"{passwd}:{usename}")
+                users.append(usename)
+    return {"users": users, "hashes": hashes_out, "argv": argv,
+            "raw": out + (("\n" + err) if err else ""), "started_at": started,
+            "ended_at": _now(), "exit_code": code if code is not None else 1}
+
+
 def _smb_entries(ls_output: str) -> list[str]:
     """File/dir names from an `smbclient ls`, dropping headers, totals and . .."""
     names = []
@@ -755,7 +899,7 @@ def _smb_entries(ls_output: str) -> list[str]:
 
 
 def smb_spider(host: str, timeout: float = 60) -> dict:
-    """Anonymously list shares and their top-level contents — a direct check of
+    """Anonymously list shares and their top-level contents - a direct check of
     what a null session can actually read (loot), not a suspected lead."""
     # Allow SMB1 negotiation (min protocol floor, not a force) so legacy Samba
     # hosts answer; modern servers still negotiate SMB2/3.
@@ -786,12 +930,26 @@ def smb_spider(host: str, timeout: float = 60) -> dict:
 
 
 def _edb_term(product: str, version: str) -> str:
-    """product + major.minor — specific enough to be relevant, loose enough to
+    """product + major.minor - specific enough to be relevant, loose enough to
     match titles (which rarely carry the full patch version)."""
-    import re
     m = re.match(r"\d+(?:\.\d+)?", (version or "").strip())
     ver = m.group(0) if m else ""
     return f"{product} {ver}".strip()
+
+
+def _primary_token(product: str) -> str:
+    """The longest alphabetic token of a product name - its most identifying word
+    (NTP, Apache, BIND, OpenSSH). Used to word-anchor searchsploit relevance."""
+    toks = re.findall(r"[A-Za-z]{2,}", product or "")
+    return max(toks, key=len) if toks else ""
+
+
+def _relevant_hit(title: str, token: str) -> bool:
+    """A searchsploit hit is relevant only if its title carries the product's
+    primary token as a whole word - so a bare 'NTP' query stops matching 'NNTP',
+    'Blat ... NNTP Mailer' or unrelated 'Adobe Flash' rows (the FP class seen in
+    real runs). Precision over recall: a public-exploit lead must be trustworthy."""
+    return bool(token) and re.search(rf"\b{re.escape(token)}\b", title, re.I) is not None
 
 
 def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
@@ -800,10 +958,14 @@ def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
     argv = ["searchsploit", "--json", _edb_term(product, version)]
     started = _now()
     out, err, code = _run(argv, timeout)
+    token = _primary_token(product)
     hits: list[dict] = []
     try:
         for r in (json.loads(out).get("RESULTS_EXPLOIT") or []):
-            hits.append({"title": r.get("Title", ""), "id": r.get("EDB-ID", ""),
+            title = r.get("Title", "")
+            if not _relevant_hit(title, token):      # drop substring false positives
+                continue
+            hits.append({"title": title, "id": r.get("EDB-ID", ""),
                          "path": r.get("Path", "")})
     except json.JSONDecodeError:
         pass

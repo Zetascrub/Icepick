@@ -3,7 +3,7 @@
 Baseline TLS hygiene with no external tool: certificate trust / expiry / self-signed
 and which TLS protocol versions the service negotiates. Exhaustive cipher-suite and
 legacy-protocol enumeration is left to sslscan (its own adapter, when installed),
-because a pure-stdlib client can only speak what the host's OpenSSL permits — so a
+because a pure-stdlib client can only speak what the host's OpenSSL permits - so a
 version we cannot even offer is reported as unknown (None), never as "absent".
 """
 from __future__ import annotations

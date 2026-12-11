@@ -3,7 +3,7 @@
 Timestamped lines are collected during a run and written to ``<output_dir>/icepick.log``
 so each assessment's evidence carries a plain-text record of the invocation, the
 resolved configuration / interactive choices, and every phase, check, warning and
-finding the run emitted. Secrets are never written — the config dict and the event
+finding the run emitted. Secrets are never written - the config dict and the event
 stream this consumes never carry them.
 """
 from __future__ import annotations

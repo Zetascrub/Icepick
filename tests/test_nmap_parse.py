@@ -88,3 +88,27 @@ def test_udp_pass_keeps_single_pass_mixed_ports():
     from icepick.nmap import NmapServiceEnum
     argv = NmapServiceEnum()._build_argv(_ctx(udp_ports="53,161"), "t.txt")
     assert "-sU" in argv and argv[argv.index("-p") + 1] == "T:1-65535,U:53,161"
+
+
+_SN_XML = ('<nmaprun>'
+           '<host><status state="up"/><address addr="10.0.0.5" addrtype="ipv4"/></host>'
+           '<host><status state="down"/><address addr="10.0.0.6" addrtype="ipv4"/></host>'
+           '<host><status state="up"/><address addr="10.0.0.9" addrtype="ipv4"/></host>'
+           '</nmaprun>')
+
+
+def test_discover_live_returns_only_up_hosts(monkeypatch):
+    from icepick.nmap import NmapServiceEnum
+    m = NmapServiceEnum()
+    monkeypatch.setattr(m, "_invoke", lambda *a, **k: (_SN_XML, "", 0, False))
+    ctx = _ctx(targets=[f"10.0.0.{i}" for i in range(1, 12)])
+    assert m._discover_live(ctx, "t.txt") == ["10.0.0.5", "10.0.0.9"]
+
+
+def test_discover_live_none_on_timeout_or_empty(monkeypatch):
+    from icepick.nmap import NmapServiceEnum
+    m = NmapServiceEnum()
+    monkeypatch.setattr(m, "_invoke", lambda *a, **k: ("", "", None, True))
+    assert m._discover_live(_ctx(), "t.txt") is None
+    monkeypatch.setattr(m, "_invoke", lambda *a, **k: ("", "", 0, False))
+    assert m._discover_live(_ctx(), "t.txt") is None   # no output -> fall back

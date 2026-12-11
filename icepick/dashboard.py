@@ -6,7 +6,7 @@ no TTY (or --quiet) it degrades to plain line output.
 
 A background ticker re-renders a few times a second so the clock, spinner and
 progress bar stay alive even during long single tool runs that emit no events
-(e.g. a 2-minute nuclei pass) — the screen never looks frozen.
+(e.g. a 2-minute nuclei pass) - the screen never looks frozen.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from rich.text import Text
 
 from icepick import __codename__, __version__
 
-# Cyberpunk palette — neon on the terminal's own background.
+# Cyberpunk palette - neon on the terminal's own background.
 _NEON = "bright_cyan"
 _HOT = "bright_magenta"
 _LIVE = "bright_green"
@@ -91,7 +91,7 @@ class Dashboard:
             try:
                 if self._live is not None:
                     self._live.update(self._render())
-            except Exception:  # noqa: BLE001 — the UI must never break the scan
+            except Exception:  # noqa: BLE001 - the UI must never break the scan
                 pass
 
     # ---- event sink ---------------------------------------------------
@@ -199,7 +199,7 @@ class Dashboard:
         header.append("I C E P I C K", style=f"bold {_NEON}")
         header.append(" ▞▞ ", style=_HOT)
         header.append(f"v{__version__} · {__codename__}\n", style=_DIM)
-        header.append(self.name or "—", style=f"bold {_HOT}")
+        header.append(self.name or "-", style=f"bold {_HOT}")
 
         status = Table.grid(padding=(0, 2))
         status.add_row(Text("[ PHASE ]", style=_NEON), self._phase_text())
@@ -244,7 +244,7 @@ class Dashboard:
         if kind == "deps":
             for d in ev["dependencies"]:
                 state = (f"v{d['version']}" if d.get("present")
-                         else "MISSING — " + (d.get("hint") or ""))
+                         else "MISSING - " + (d.get("hint") or ""))
                 lines.append(f"[dep] {d['name']}: {state}")
         elif kind == "phase":
             lines.append(f"[phase] {ev.get('message', ev.get('phase'))}")
@@ -257,7 +257,7 @@ class Dashboard:
             lines.append(f"[{kind}] {ev.get('message')}")
         elif kind == "done" and "services" in ev:
             # Only the assessment summary carries service/host counts; the deep
-            # stages also emit bare "done" events — skip those (they're noise).
+            # stages also emit bare "done" events - skip those (they're noise).
             lines.append(f"[done] {ev['status']}: {ev['services']} service(s) on "
                          f"{ev.get('assets', '?')} host(s) -> {ev['output_dir']}")
         # markup=False: the bracket labels are literal text, not rich style tags
@@ -268,7 +268,7 @@ class Dashboard:
     def final_summary(self, assessment) -> None:
         """Print a closing summary table after the Live context exits."""
         data = assessment.to_dict()
-        table = Table(title=f"// RESULTS — {data['name']} [{data['status']}] //",
+        table = Table(title=f"// RESULTS - {data['name']} [{data['status']}] //",
                       border_style=_HOT, box=box.DOUBLE)
         table.add_column("Host", style=_NEON)
         table.add_column("Port")

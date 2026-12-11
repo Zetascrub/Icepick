@@ -37,3 +37,19 @@ def test_record_dedups_and_writes_readme(tmp_path):
 def test_record_noop_without_lines_or_unknown_kind(tmp_path):
     assert hashes.record(tmp_path, "krb5asrep", []) is None
     assert hashes.record(tmp_path, "bogus", ["x"]) is None
+
+
+def test_record_loot_writes_header_once_and_dedupes(tmp_path):
+    hdr = "# captured creds\n# cols: host\tuser\tattr\tvalue"
+    p = hashes.record_loot(tmp_path, "credentials.txt",
+                           ["h\tsvc\tdescription\tPw1"], header=hdr)
+    assert p == "loot/credentials.txt"
+    text = (tmp_path / "loot" / "credentials.txt").read_text()
+    assert text.startswith("# captured creds")
+    # re-record: same line de-duped, header not repeated, new line appended once
+    hashes.record_loot(tmp_path, "credentials.txt",
+                       ["h\tsvc\tdescription\tPw1", "h\tbob\tuserpassword\tPw2"], header=hdr)
+    text = (tmp_path / "loot" / "credentials.txt").read_text()
+    assert text.count("# captured creds") == 1
+    assert text.count("h\tsvc\tdescription\tPw1") == 1
+    assert "h\tbob\tuserpassword\tPw2" in text

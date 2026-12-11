@@ -347,3 +347,80 @@ def test_elasticsearch_adapter_applies_and_confirms_end_to_end():
     finally:
         srv.server_close()
     assert res["verdict"] == "confirmed" and "unauthenticated" in res["output"]
+
+
+_P = "SMB   10.10.0.5   445   BRAVOS   "       # per-line host/port/netbios prefix
+_NXC_SMB = (
+    _P + "[*] Windows Server 2019 Build 17763 x64 (name:BRAVOS) "
+    "(domain:north.sevenkingdoms.local) (signing:False) (SMBv1:True) (Null Auth:True)\n"
+) + """\
+SMB   10.10.0.5   445   BRAVOS   [+] north.sevenkingdoms.local\\:
+SMB   10.10.0.5   445   BRAVOS   [*] Enumerated shares
+SMB   10.10.0.5   445   BRAVOS   Share           Permissions     Remark
+SMB   10.10.0.5   445   BRAVOS   -----           -----------     ------
+SMB   10.10.0.5   445   BRAVOS   ADMIN$                          Remote Admin
+SMB   10.10.0.5   445   BRAVOS   IPC$            READ            Remote IPC
+SMB   10.10.0.5   445   BRAVOS   netlogon        READ            Logon server share
+SMB   10.10.0.5   445   BRAVOS   [*] Enumerated domain user(s)
+SMB   10.10.0.5   445   BRAVOS   north.sevenkingdoms.local\\robb.stark      (description)
+SMB   10.10.0.5   445   BRAVOS   north.sevenkingdoms.local\\jon.snow
+"""
+
+
+def test_parse_nxc_smb_extracts_banner_shares_users():
+    from icepick.tools import _parse_nxc_smb
+    p = _parse_nxc_smb(_NXC_SMB)
+    assert p["name"] == "BRAVOS" and p["domain"] == "north.sevenkingdoms.local"
+    assert p["signing"] is False and p["smbv1"] is True and p["null_auth"] is True
+    assert p["os"] == "Windows Server 2019 Build 17763 x64"
+    assert "ADMIN$" in p["shares"] and "netlogon" in p["shares"]
+    assert "Share" not in p["shares"] and "-----" not in p["shares"]
+    assert p["users"] == ["north.sevenkingdoms.local\\robb.stark",
+                          "north.sevenkingdoms.local\\jon.snow"]
+
+
+def test_netexec_smb_adapter_applies_and_passive():
+    from icepick.tools import NetexecSmbAdapter
+    a = NetexecSmbAdapter()
+    assert a.applies("microsoft-ds", 445) and a.applies("netbios-ssn", 139)
+    assert a.active is False            # null-session read-only, runs without --confirm
+
+
+def test_searchsploit_relevance_filter():
+    from icepick.tools import _primary_token, _relevant_hit
+    assert _primary_token("NTP v3") == "NTP"
+    assert _primary_token("Apache httpd") == "Apache"
+    assert _primary_token("ISC BIND") == "BIND"
+    # the real FP class: 'NTP' must not match NNTP / unrelated rows
+    assert not _relevant_hit("Blat 2.7.6 SMTP / NNTP Mailer - Overflow", "NTP")
+    assert not _relevant_hit("Adobe Flash Player 23 - Memory Corruption", "NTP")
+    assert _relevant_hit("NTP daemon 4.2.6 - Buffer Overflow", "NTP")
+    assert _relevant_hit("Apache 2.2.8 - mod_isapi Dangling Pointer", "Apache")
+
+
+def test_searchsploit_drops_substring_false_positives(monkeypatch):
+    import json as _json
+    results = {"RESULTS_EXPLOIT": [
+        {"Title": "Blat 2.7.6 SMTP / NNTP Mailer - Overflow", "EDB-ID": "1", "Path": "a"},
+        {"Title": "Adobe Flash Player 23 - Corruption", "EDB-ID": "2", "Path": "b"},
+        {"Title": "NTP daemon 4.2.6 - Buffer Overflow", "EDB-ID": "3", "Path": "c"},
+    ]}
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (_json.dumps(results), "", 0))
+    hits = tools.searchsploit("NTP", "v3")["hits"]
+    assert [h["id"] for h in hits] == ["3"]      # only the real NTP row survives
+
+
+def test_mysql_hashes_strips_star_prefix(monkeypatch):
+    monkeypatch.setattr(tools, "_run",
+                        lambda *a, **k: ("root:*ABC123\ndebian-sys-maint:*DEF456\n", "", 0))
+    r = tools.mysql_hashes("10.0.0.1")
+    assert r["users"] == ["root", "debian-sys-maint"]
+    assert r["hashes"] == ["ABC123", "DEF456"]   # '*' stripped for hashcat -m 300
+
+
+def test_postgres_hashes_emits_hashcat_m12(monkeypatch):
+    monkeypatch.setattr(tools, "_run",
+                        lambda *a, **k: ("md5deadbeef:postgres\nscram:alice\n", "", 0))
+    r = tools.postgres_hashes("10.0.0.1")
+    assert r["hashes"] == ["md5deadbeef:postgres"]   # md5<hash>:user; scram skipped
+    assert r["users"] == ["postgres"]

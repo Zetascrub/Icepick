@@ -1,4 +1,4 @@
-"""Initial web reconnaissance — the v0.4 `recon_web` capability (Neon Mirage).
+"""Initial web reconnaissance - the v0.4 `recon_web` capability (Neon Mirage).
 
 Native HTTP probing (stdlib only, no external tools): per discovered web service
 it captures an HTTP fingerprint, analyses security headers, probes a small
@@ -65,7 +65,7 @@ def is_directory_listing(body) -> bool:
 
 # Extra paths probed only when the matching framework is detected (keyed on the
 # labels detect_tech emits), so we don't fire framework-specific requests at every
-# host — important for large scopes. High-value ones are classified in findings.py.
+# host - important for large scopes. High-value ones are classified in findings.py.
 FRAMEWORK_PATHS: dict[str, list[str]] = {
     "WordPress": ["/wp-login.php", "/xmlrpc.php", "/wp-json/wp/v2/users",
                   "/wp-config.php.bak", "/wp-config.php~", "/wp-content/debug.log"],
@@ -208,7 +208,7 @@ def path_is_distinct(status: int, body: bytes,
 def sniff_http(asset: str, port: int, timeout: float = 5.0) -> str | None:
     """Detect HTTP(S) on a port by probing it, not by guessing from its number.
 
-    Returns 'https'/'http' if the port answers an HTTP request, else None — so a
+    Returns 'https'/'http' if the port answers an HTTP request, else None - so a
     web app on a non-standard port (e.g. a UI on :9091) is still classified.
     """
     order = (True, False) if port in _TLS_PORTS else (False, True)

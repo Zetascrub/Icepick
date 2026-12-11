@@ -532,7 +532,7 @@ def run_followup(ref: str, runs_dir: str = "runs", gentle: bool = False,
                  cancel: threading.Event | None = None) -> dict:
     """Second wave: re-enumerate under directories the first pass discovered.
 
-    Findings-driven — it does nothing unless an earlier content-discovery pass
+    Findings-driven - it does nothing unless an earlier content-discovery pass
     found sub-directories, then it fuzzes under each (one wave, no recursion).
     """
     emit = emit or (lambda ev: None)
@@ -591,7 +591,7 @@ def run_research(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
                  cancel: threading.Event | None = None) -> dict:
     """Second-wave research: for each discovered product+version, record whether a
     public exploit exists (searchsploit). A lead on the *suspected* version, not a
-    verified vuln — offline and safe; recorded inconclusive so it never reads as a
+    verified vuln - offline and safe; recorded inconclusive so it never reads as a
     confirmation, and surfaced as its own exploit-lead finding.
     """
     emit = emit or (lambda ev: None)
@@ -721,20 +721,22 @@ def run_smb_spider(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
     return view
 
 
-# trigger check_id -> (client tool, result check_id, lister, finding title)
+# trigger check_id -> (client tool, result check_id, lister, finding title, hash kind)
 _DB_LOOT = {
     "mysql_empty_password": ("mysql", "mysql_databases", "mysql",
-                             "Accessible MySQL databases (empty root password)"),
+                             "Accessible MySQL databases (empty root password)", "mysql"),
     "postgres_default_creds": ("psql", "pgsql_databases", "postgres",
-                               "Accessible PostgreSQL databases (default credentials)"),
+                               "Accessible PostgreSQL databases (default credentials)",
+                               "postgres"),
 }
+_DB_HASHERS = {"mysql": tools.mysql_hashes, "postgres": tools.postgres_hashes}
 
 
 def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
                 cancel: threading.Event | None = None) -> dict:
     """Second wave: where weak DB credentials were confirmed, enumerate the
     databases they expose. Directly read with the confirmed login, so an
-    accessible database list is a confirmed finding — the impact of the weakness.
+    accessible database list is a confirmed finding - the impact of the weakness.
     """
     import shutil
     emit = emit or (lambda ev: None)
@@ -760,7 +762,7 @@ def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
     for o, cid in jobs:
         if cancel.is_set():
             break
-        client, res_id, _svc, title = _DB_LOOT[cid]
+        client, res_id, _svc, title, hkind = _DB_LOOT[cid]
         if not shutil.which(client):
             emit({"type": "warn", "message": f"{client} not installed; skipping DB loot"})
             continue
@@ -786,6 +788,34 @@ def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
             "tool": client, "detail": dbs, "verdict": "confirmed",
             "output": ", ".join(dbs), "execution_id": ex.id}))
 
+        # Capture credential-table hashes with the confirmed login (offline cracking).
+        hr = _DB_HASHERS[hkind](o["asset"], o["port"])
+        if hr["hashes"]:
+            loot_rel = hashes.record(ws.root, hkind, hr["hashes"])
+            hrel, hsha = ws.write_evidence(
+                "db_loot", f"{hkind}-hashes-{_slug(o['asset'])}-{o['port']}-{run_id}.txt",
+                (hr["raw"] or "").encode("utf-8", "replace"))
+            hex_ = Execution(
+                id=f"{hkind}-hashes-{_slug(o['asset'])}-{o['port']}-{run_id}",
+                module="db_loot", tool=client, tool_version="unknown", argv=hr["argv"],
+                started_at=hr["started_at"], ended_at=hr["ended_at"],
+                exit_code=hr["exit_code"], status="completed", stdout_sha256=hsha,
+                raw_outputs=[{"path": hrel, "sha256": hsha}])
+            executions.append(hex_)
+            mode = hashes.MODES[hkind][0]
+            emit({"type": "check", "asset": o["asset"], "port": o["port"],
+                  "check": f"{hkind}_hashes", "active": False, "verdict": "confirmed"})
+            results.append((o["key"], {
+                "check_id": f"{hkind}_hashes", "active": False,
+                "title": f"{hkind.upper()} password hashes captured "
+                         f"({len(hr['hashes'])}): {', '.join(hr['users'][:8])}",
+                "tool": client, "detail": hr["users"], "verdict": "confirmed",
+                "output": f"{len(hr['hashes'])} hash(es) saved to {loot_rel} "
+                          f"(hashcat -m {mode})", "execution_id": hex_.id,
+                "credentials": [{"username": u, "secret": hashes.fingerprint(h),
+                                 "type": hkind}
+                                for u, h in zip(hr["users"], hr["hashes"], strict=False)]}))
+
     store.record_checks_run(run_id, results, executions, confirm=False)
     view = store.current_view()
     write_exports(ws, view)
@@ -808,8 +838,8 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
                           userlist: str | None = None, emit: Emit | None = None,
                           cancel: threading.Event | None = None) -> dict:
     """Second wave: on hosts exposing Kerberos (88), enumerate which candidate
-    accounts exist via a no-pre-auth AS-REQ — read-only, no password sent, so no
-    lockout — and flag AS-REP-roastable ones. Needs the realm, which the identity
+    accounts exist via a no-pre-auth AS-REQ - read-only, no password sent, so no
+    lockout - and flag AS-REP-roastable ones. Needs the realm, which the identity
     model learned from the LDAP pass, so it runs after service checks."""
     emit = emit or (lambda ev: None)
     cancel = cancel or threading.Event()
@@ -869,7 +899,7 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
             if roastable:
                 out = ", ".join(roastable)
                 if loot_rel:
-                    out += f" — hashes saved to {loot_rel} (hashcat -m 18200)"
+                    out += f" - hashes saved to {loot_rel} (hashcat -m 18200)"
                 results.append((o["key"], {
                     "check_id": "kerberos_asrep", "active": False,
                     "title": f"AS-REP-roastable account(s): {', '.join(roastable)}",
@@ -969,6 +999,34 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
                 "tool": "rpcclient", "detail": names[:100], "verdict": "confirmed",
                 "output": ("admins: " + ", ".join(admins)) if admins else ", ".join(names[:50]),
                 "execution_id": ex.id, "identity": facts}))
+            # Credentialed LDAP sweep: credentials stashed in directory attributes
+            # (description/info/userPassword/LAPS). Values are looted to a file only -
+            # never into the finding text, audit log or evidence.
+            if ad_enum.ldapsearch_available():
+                secrets = ad_enum.ldap_secrets(host, cred)
+                if secrets:
+                    lines = [f"{host}\t{s['username']}\t{s['attribute']}\t{s['value']}"
+                             for s in secrets]
+                    cred_header = (
+                        "# IcePick captured credentials - plaintext values read from AD "
+                        "attributes\n"
+                        "# (description/info/userPassword/LAPS) during authorised "
+                        "enumeration.\n"
+                        "# Tab-separated columns: host<TAB>username<TAB>attribute<TAB>value\n"
+                        "# These are live secrets: use only within engagement scope and "
+                        "rotate every one.")
+                    loot_rel = hashes.record_loot(ws.root, "credentials.txt", lines,
+                                                  header=cred_header)
+                    users = sorted({s["username"] for s in secrets})
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": "ldap_secrets", "active": False, "verdict": "confirmed"})
+                    results.append((o["key"], {
+                        "check_id": "ldap_secrets", "active": False,
+                        "title": f"Credential(s) in AD attributes: {', '.join(users[:8])}",
+                        "tool": "ldapsearch", "verdict": "confirmed",
+                        "detail": [f"{s['username']} ({s['attribute']})" for s in secrets],
+                        "output": f"{len(secrets)} credential value(s) in AD attribute(s) "
+                                  f"saved to {loot_rel}", "execution_id": ex.id}))
             break                                      # first working cred wins per host
 
     if not results:
@@ -1118,12 +1176,19 @@ def run_cred_tools(ref: str, runs_dir: str = "runs",
                       "check": "kerberoast", "active": False, "verdict": "confirmed"})
                 out = ", ".join(spn_users)
                 if loot_rel:
-                    out += f" — {len(tgs)} hash(es) saved to {loot_rel} (hashcat -m 13100)"
+                    out += f" - {len(tgs)} hash(es) saved to {loot_rel} (hashcat -m 13100)"
                 results.append((o["key"], {
                     "check_id": "kerberoast", "active": False,
                     "title": f"Kerberoastable SPN account(s): {', '.join(spn_users)}",
                     "tool": "GetUserSPNs", "detail": spn_users, "verdict": "confirmed",
-                    "output": out, "execution_id": ex.id}))
+                    "output": out, "execution_id": ex.id,
+                    "credentials": [{"username": u, "secret": hashes.fingerprint(line),
+                                     "type": "krb5tgs"}
+                                    for u, line in zip(spn_users, tgs, strict=False)],
+                    "identity": {"domain": realm.lower(), "naming_contexts": [],
+                                 "accounts": [{"username": u, "domain": realm.lower(),
+                                               "rid": None, "flags": ["kerberoastable"]}
+                                              for u in spn_users]}}))
                 done = True
                 break
             if done:
@@ -1217,3 +1282,26 @@ def load_view(ref: str, runs_dir: str = "runs") -> dict:
     """Current state of a saved assessment (for `icepick show`)."""
     ws, store, _ = _load(ref, runs_dir)
     return store.current_view()
+
+
+def merge_views(refs: list[str], runs_dir: str = "runs",
+                name: str = "Engagement - combined") -> dict:
+    """Combine several saved assessments into one view for a single engagement report.
+    Assets / findings / executions / observations / runs concatenate; the AD identity
+    model is rebuilt across every observation, so accounts dedup and normalize across
+    runs instead of being counted once per assessment."""
+    from icepick import identity
+    views = [load_view(r, runs_dir) for r in refs]
+    if not views:
+        raise EngineError("no assessments to combine")
+    base = dict(views[0])
+    base["name"] = name
+    base["assessment_id"] = "combined"
+    for key in ("assets", "findings", "executions", "observations", "runs"):
+        base[key] = [x for v in views for x in v.get(key, [])]
+    targets = [t for v in views
+               for t in ((v.get("config") or {}).get("scope") or {}).get("targets", [])]
+    base["config"] = {"profile": "combined", "ports": "varies",
+                      "scope": {"targets": targets}}
+    base["identity"] = identity.build_identity(base["observations"])
+    return base

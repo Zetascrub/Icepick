@@ -3,6 +3,47 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.10.0] - "Floodlight" - 2026-12-11
+
+**Theme: Floodlight.** Surface the engagement payoff - enumerated accounts, captured
+hashes and cracked or guessed logins - and make it safe to hand on. Credentialed depth,
+a redacted shareable bundle, and a report rebuilt around three reading depths. Validated
+against GOAD and Metasploitable 2.
+
+### Added
+- Credentialed LDAP secret sweep: passwords stashed in AD attributes
+  (description/info/userPassword) and LAPS, looted to `loot/credentials.txt` and never
+  written to argv or logs.
+- `share/` bundle on every run: a redacted, platform-agnostic `report.json` (per finding:
+  title, severity, host/port/service/version, confirming command, output, remediation,
+  references, and per-account credentials) plus the redacted `report.html`, `summary.md`
+  and `NEXT_STEPS.md` - one safe folder to feed a downstream reporting tool.
+- Credentials view: an Overview panel and terminal tally of confirmed credential
+  exposure, with a per-account table under each entry (account to partial password, hash
+  fingerprint, or reused hosts). Kerberoastable accounts are flagged in the identity
+  model.
+- Confirming command and tool-output excerpt shown on every finding.
+- `report` verb to combine several assessments into one report.
+- `doctor --fix`: prints copy-paste install commands for missing tools (prints only,
+  never runs them).
+- netexec (nxc) SMB null-session enumeration: shares, users, signing, SMBv1, null auth.
+- Large-range discovery pre-pass (ping sweep) that narrows to live hosts before the full
+  scan.
+- Database loot: enumerate exposed MySQL/PostgreSQL databases and capture their password
+  hashes for offline cracking; captured credentials get a documented loot file.
+
+### Changed
+- Report rebuilt around three reading depths (overview / findings / evidence).
+- Cracked and guessed passwords are redacted in the shareable report and summary; the
+  full values stay in `assessment.json` for the operator. Em dashes removed throughout.
+- AD accounts are labelled with the target DC's own domain (via `lsaquery`), and
+  discovered domains are reconciled NetBIOS to DNS, so accounts no longer split or
+  collide across domain labels.
+- searchsploit results are filtered to the relevant product to cut false positives.
+
+### Fixed
+- AD account domain mislabelling and RID collisions under parent/child trusts.
+
 ## [0.9.0] — "Daylight" — 2026-12-10
 
 **Theme: Daylight.** Native, tool-free checks that work on a bare host (IcePick as the

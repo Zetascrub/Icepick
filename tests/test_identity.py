@@ -140,3 +140,32 @@ def test_build_identity_includes_computers_and_child_domain():
     assert len(model["computers"]) == 1
     assert model["computers"][0]["netbios"] == "CASTELBLACK"
     assert model["computers"][0]["sources"] == ["rdp_ntlm_info"]
+
+
+def test_build_identity_collapses_domain_spellings():
+    # Same domain reported three ways (NetBIOS NORTH, lowercase, FQDN) plus the
+    # distinct parent domain. krbtgt must collapse to one per *real* domain (2), not 4.
+    obs = [{"checks": [
+        {"check_id": "enum4linux",
+         "identity": {"domain": "NORTH",
+                      "accounts": [{"username": "krbtgt", "flags": ["disabled"]}]}},
+        {"check_id": "netexec_smb",
+         "identity": {"domain": "north",
+                      "accounts": [{"username": "robb.stark"}]}},
+        {"check_id": "ldap",
+         "identity": {"domain": "north.sevenkingdoms.local",
+                      "accounts": [{"username": "krbtgt"}, {"username": "robb.stark"}]}},
+        {"check_id": "kerb",
+         "identity": {"domain": "sevenkingdoms.local",
+                      "accounts": [{"username": "krbtgt"}]}},
+    ]}]
+    model = identity.build_identity(obs)
+    doms = {a["domain"] for a in model["accounts"]}
+    assert doms == {"north.sevenkingdoms.local", "sevenkingdoms.local"}
+    krbtgt = [a for a in model["accounts"] if a["username"] == "krbtgt"]
+    assert len(krbtgt) == 2                              # one per real domain, not 3
+    robb = [a for a in model["accounts"] if a["username"] == "robb.stark"]
+    assert len(robb) == 1                                # NORTH + FQDN spellings merged
+    north_krbtgt = next(a for a in krbtgt
+                        if a["domain"] == "north.sevenkingdoms.local")
+    assert "disabled" in north_krbtgt["flags"]           # flag kept through the merge

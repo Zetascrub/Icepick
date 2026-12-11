@@ -1,4 +1,4 @@
-"""Cross-run assessment state (design §4.3, §4.4 — Ghost Protocol).
+"""Cross-run assessment state (design §4.3, §4.4 - Ghost Protocol).
 
 `assessment.json` is both the current report and the persistent store: it holds
 tracked observations (keyed by asset:proto/port), their verification status and

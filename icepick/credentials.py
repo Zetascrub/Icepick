@@ -2,14 +2,14 @@
 
 Credentials are loaded from a gitignored secret file and/or CLI flags, with the
 secret resolvable from an environment variable so it need never sit in the file or
-the shell history. The secret is **redacted everywhere it could leak** — repr, str,
-``to_dict()`` (which is what lands in evidence/exports) and any log line — and is
+the shell history. The secret is **redacted everywhere it could leak** - repr, str,
+``to_dict()`` (which is what lands in evidence/exports) and any log line - and is
 reachable only through ``.secret`` for the single place that legitimately uses it:
 handing it to the authenticated tool or connection. Nothing here writes the secret
 to disk or to a log.
 
 Boundary: credentials are operator-supplied for systems they are authorised to
-access. No spraying, no guessing — a credential is used, not discovered.
+access. No spraying, no guessing - a credential is used, not discovered.
 """
 from __future__ import annotations
 
@@ -147,8 +147,8 @@ def _creds_from_check(cid: str, check: dict) -> list[Credential]:
 
 
 def harvest_from_view(view: dict) -> list[Credential]:
-    """Credentials discovered by an (unauthenticated) run — from confirmed default/
-    weak-credential checks — so the engine can escalate to authenticated enumeration
+    """Credentials discovered by an (unauthenticated) run - from confirmed default/
+    weak-credential checks - so the engine can escalate to authenticated enumeration
     and reuse them against other services. De-duplicated on (username, secret)."""
     out: list[Credential] = []
     seen: set[tuple[str, str]] = set()

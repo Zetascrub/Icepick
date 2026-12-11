@@ -1,7 +1,7 @@
 """Offline version→CVE matching against a bundled NVD catalog (v0.5 deepen).
 
 Reads the product + version a service advertises (nmap CPE/product, HTTP Server
-header, SSH banner) and matches it against ``icepick/data/nvd_catalog.db`` — version
+header, SSH banner) and matches it against ``icepick/data/nvd_catalog.db`` - version
 ranges distilled from the NVD 2.0 feed. Deliberately declarative and offline:
 no code execution, no live API dependency at match time (``import nvd`` refreshes
 the catalog separately).
@@ -159,7 +159,7 @@ _DISTRO_RE = re.compile(r"\b(Ubuntu|Debian|Raspbian)[-\s]([0-9][\w.+~:]*)", re.I
 
 
 def _backport_status(cves: list[str], version: str, banner: str) -> str:
-    """'patched' (drop), 'unknown' (distro build, no entry — keep, low confidence)
+    """'patched' (drop), 'unknown' (distro build, no entry - keep, low confidence)
     or 'vulnerable' (upstream banner, or a distro revision below the fixed one)."""
     m = _DISTRO_RE.search(banner or "")
     if not m:
@@ -309,10 +309,10 @@ def cve_report(product: str, version: str, banner: str = "",
     fixed = _highest_fixed(matched)
     n = len(entries)
     if n == 1:
-        title = f"{disp} {dv} — {top['cve']}"
+        title = f"{disp} {dv} - {top['cve']}"
     else:
-        title = (f"{disp} {dv} < {fixed} — {n} known vulnerabilities" if fixed
-                 else f"{disp} {dv} — {n} known vulnerabilities")
+        title = (f"{disp} {dv} < {fixed} - {n} known vulnerabilities" if fixed
+                 else f"{disp} {dv} - {n} known vulnerabilities")
     rec = (f"Upgrade {disp} to {fixed} or later." if fixed
            else f"Upgrade {disp} past the affected version range(s).")
     rec += (" Distributions often backport fixes without changing the banner, so "

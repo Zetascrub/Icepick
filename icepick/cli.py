@@ -3,7 +3,7 @@
     icepick                      interactive assessment wizard
     icepick scan --config a.yaml scripted run from a config file
     icepick scan --scope scope.txt --name lab   scripted run from flags
-    icepick doctor               report tool availability
+    icepick doctor [--fix]       report tool availability (--fix: print install commands)
     icepick import nvd [kw...]   (re)build the offline NVD CVE catalog
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "enumerate":
         return _cmd_scan(args, enumerate_all=True)
     if args.command == "doctor":
-        return _cmd_doctor()
+        return _cmd_doctor(fix=getattr(args, "fix", False))
     if args.command == "recheck":
         return _cmd_recheck(args)
     if args.command == "verify":
@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_web(args)
     if args.command == "check":
         return _cmd_check(args)
+    if args.command == "report":
+        return _cmd_report(args)
     if args.command == "import":
         return _cmd_import(args)
     if args.command == "creds":
@@ -98,7 +100,7 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
                         "(gitignored; entries may use secret_env)")
     s.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
                    help="inline credential (repeatable); secret is visible in shell "
-                        "history/ps — prefer --creds-file")
+                        "history/ps - prefer --creds-file")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -113,15 +115,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "enumerate", help="aim-and-enumerate: scan, then auto-launch per-service "
         "deep enumeration (web recon + service checks)"))
 
-    sub.add_parser("doctor", help="report external tool availability")
+    doctor_p = sub.add_parser("doctor", help="report external tool availability")
+    doctor_p.add_argument("--fix", action="store_true",
+                          help="also print copy-paste install commands for missing tools "
+                               "(prints only - never runs them)")
 
     c = sub.add_parser("creds", help="load and list configured credentials "
-                       "(secrets redacted) — verifies your credential config")
+                       "(secrets redacted) - verifies your credential config")
     c.add_argument("--creds-file", default=None,
                    help="YAML secret file (gitignored); entries may use secret_env")
     c.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
                    help="inline credential (repeatable); secret is visible in shell "
-                        "history/ps — prefer --creds-file")
+                        "history/ps - prefer --creds-file")
 
     r = sub.add_parser("recheck", help="re-run a saved assessment and diff it")
     r.add_argument("assessment", help="assessment id or directory")
@@ -173,6 +178,13 @@ def _build_parser() -> argparse.ArgumentParser:
     ck.add_argument("--ports", default=None, help="limit to these ports")
     ck.add_argument("--timeout", type=float, default=120, help="per-check seconds")
     ck.add_argument("--quiet", action="store_true")
+
+    rp = sub.add_parser("report",
+                        help="combine saved assessments into one engagement report")
+    rp.add_argument("assessments", nargs="+", help="assessment ids or directories")
+    rp.add_argument("--runs-dir", default="runs")
+    rp.add_argument("--output", default="icepick-report", help="output directory")
+    rp.add_argument("--name", default="Engagement - combined", help="report title")
 
     im = sub.add_parser("import", help="(re)build an offline catalog from a public feed")
     im.add_argument("catalog", choices=["nvd"], help="which catalog to build")
@@ -258,7 +270,7 @@ def _warn_missing_tools(quiet: bool, out: Console | None = None) -> bool:
     missing = sorted(n for n, ok in _deep_tool_status().items() if not ok)
     if not missing:
         return True
-    out.print(f"[yellow]Note:[/yellow] {len(missing)} enumeration tool(s) not found — "
+    out.print(f"[yellow]Note:[/yellow] {len(missing)} enumeration tool(s) not found - "
               "their checks will be skipped:")
     out.print(f"  [dim]{', '.join(missing)}[/dim]")
     out.print("[dim]Kali/Exegol ship these; `icepick doctor` lists everything.[/dim]")
@@ -267,17 +279,53 @@ def _warn_missing_tools(quiet: bool, out: Console | None = None) -> bool:
     return Confirm.ask("Continue anyway?", default=True)
 
 
-def _cmd_doctor() -> int:
+# install command per tool/label as `doctor` names it; apt entries (clean, no inline
+# comment) are grouped into one line by _install_plan, the rest printed as-is.
+_INSTALL: dict[str, str] = {
+    "nmap": "apt install nmap", "sqlmap": "apt install sqlmap",
+    "sslscan": "apt install sslscan", "chromium": "apt install chromium",
+    "dig": "apt install dnsutils", "searchsploit": "apt install exploitdb",
+    "smbclient": "apt install smbclient", "feroxbuster": "apt install feroxbuster",
+    "ffuf": "apt install ffuf", "ldapsearch": "apt install ldap-utils",
+    "enum4linux-ng": "pipx install enum4linux-ng", "nxc": "pipx install netexec",
+    "smbmap": "pipx install smbmap",
+    "nuclei": "go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest",
+    "kerbrute": "go install github.com/ropnop/kerbrute@latest",
+    "evil-winrm": "gem install evil-winrm", "SecLists": "apt install seclists",
+    "kerberoast (GetUserSPNs)": "pipx install impacket",
+    "asrep-roast (GetNPUsers)": "pipx install impacket",
+    "secretsdump": "pipx install impacket", "netexec (nxc)": "pipx install netexec",
+}
+
+
+def _install_plan(missing: list[str]) -> list[str]:
+    """Collapse the missing tools' install commands into a copy-paste plan: one
+    grouped `sudo apt install ...` line plus each non-apt command, de-duplicated."""
+    cmds = [_INSTALL.get(m, f"# install {m} manually") for m in missing]
+    apt_pkgs, other = [], []
+    for c in dict.fromkeys(cmds):                      # dedup, keep order
+        (apt_pkgs if c.startswith("apt install ") else other).append(c)
+    plan = []
+    if apt_pkgs:
+        plan.append("sudo apt install "
+                    + " ".join(c[len("apt install "):] for c in apt_pkgs))
+    plan.extend(other)
+    return plan
+
+
+def _cmd_doctor(fix: bool = False) -> int:
     console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} ({__codename__})")
+    missing: list[str] = []
     probe = AssessmentConfig(name="_doctor", scope=Scope(targets=["127.0.0.1"]))
     for dep in check_dependencies(probe):
         if dep.present:
             console.print(f"  [green]OK[/green]   {dep.name} v{dep.version}")
         else:
-            console.print(f"  [red]MISS[/red] {dep.name} — {dep.hint or 'not found'}")
+            console.print(f"  [red]MISS[/red] {dep.name} - {dep.hint or 'not found'}")
+            missing.append(dep.name)
     # Deep-enumeration tools are invoked directly (not as capability modules),
     # so check_dependencies can't see them; report them so an operator knows
-    # what `enumerate`/`check` will actually be able to run. Each is optional —
+    # what `enumerate`/`check` will actually be able to run. Each is optional -
     # a missing one only skips its own check.
     extra = _deep_tool_status()
     console.print("[dim]deep enumeration (enumerate / check):[/dim]")
@@ -285,7 +333,8 @@ def _cmd_doctor() -> int:
         if extra[name]:
             console.print(f"  [green]OK[/green]   {name}")
         else:
-            console.print(f"  [yellow]opt[/yellow]  {name} — not found (that check is skipped)")
+            console.print(f"  [yellow]opt[/yellow]  {name} - not found (that check is skipped)")
+            missing.append(name)
     # Optional credentialed AD tools (Exegol/Kali): used only with --creds-file/--cred;
     # a missing one just skips its enumeration.
     from icepick import kali_tools
@@ -294,7 +343,8 @@ def _cmd_doctor() -> int:
         if present:
             console.print(f"  [green]OK[/green]   {label}")
         else:
-            console.print(f"  [yellow]opt[/yellow]  {label} — not found")
+            console.print(f"  [yellow]opt[/yellow]  {label} - not found")
+            missing.append(label)
     # Optional wordlists: SecLists widens username / content-discovery lists when
     # present; its absence only means the smaller bundled lists are used.
     from icepick import kerberos
@@ -303,8 +353,18 @@ def _cmd_doctor() -> int:
     if sl:
         console.print(f"  [green]OK[/green]   SecLists detected ({sl})")
     else:
-        console.print("  [yellow]opt[/yellow]  SecLists not found — `apt install seclists` "
+        console.print("  [yellow]opt[/yellow]  SecLists not found - `apt install seclists` "
                       "(or git clone) for larger username / content lists")
+        missing.append("SecLists")
+    if fix:
+        plan = _install_plan(missing)
+        if not plan:
+            console.print("\n[green]Nothing missing - fully equipped.[/green]")
+        else:
+            console.print("\n[bold]To install what's missing[/bold] "
+                          "(review before running; IcePick does not run these):")
+            for line in plan:
+                console.print(f"  {line}")
     return 0
 
 
@@ -332,7 +392,7 @@ def _ask_profile() -> str:
     names = sorted(PROFILES)
     if len(names) == 1:                 # don't ask a one-option question
         console.print(f"Profile: [cyan]{names[0]}[/cyan] "
-                      f"[dim]— {PROFILES[names[0]]['description']}[/dim]")
+                      f"[dim]- {PROFILES[names[0]]['description']}[/dim]")
         return names[0]
     default_name = "safe" if "safe" in names else names[0]
     console.print("[bold]Profile[/bold]:")
@@ -345,9 +405,9 @@ def _ask_profile() -> str:
 
 
 _PORT_PRESETS = [
-    ("top-100", "100 most common ports — fast (default)"),
-    ("top-1000", "1000 most common ports — broader, nmap's default set"),
-    ("all", "all 65535 ports — thorough but slow"),
+    ("top-100", "100 most common ports - fast (default)"),
+    ("top-1000", "1000 most common ports - broader, nmap's default set"),
+    ("all", "all 65535 ports - thorough but slow"),
     ("custom", "enter your own, e.g. 22,80,443,8000-8100"),
 ]
 
@@ -366,7 +426,7 @@ def _ask_ports() -> str:
 
 
 def _cmd_wizard() -> int:
-    console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} — {__codename__}")
+    console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} - {__codename__}")
     console.print("[dim]Interactive assessment setup. Ctrl-C to abort.[/dim]\n")
     if not _warn_missing_tools(quiet=False):
         console.print("[yellow]Aborted.[/yellow]")
@@ -383,7 +443,7 @@ def _cmd_wizard() -> int:
         profile = _ask_profile()
         ports = _ask_ports()
         deep = Confirm.ask(
-            "Run full enumeration? (web discovery, nuclei, service checks — "
+            "Run full enumeration? (web discovery, nuclei, service checks - "
             "slower, active)", default=(profile == "thorough"))
         cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
                                profile=profile, ports=ports)
@@ -423,7 +483,7 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
         return 0
 
     audit = AuditLog()
-    audit.line(f"icepick v{__version__} — assessment '{cfg.name}'")
+    audit.line(f"icepick v{__version__} - assessment '{cfg.name}'")
     audit.choice("targets", ", ".join(cfg.scope.targets))
     audit.choice("profile", cfg.profile)
     audit.choice("ports", cfg.ports)
@@ -488,6 +548,9 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
         line = _findings_summary_line(view.get("findings", []))
         if line:
             console.print(line)
+            cred = _credential_summary_line(view)
+            if cred:
+                console.print(cred)
             console.print("[dim]Run `icepick findings <id>` for detail.[/dim]")
             console.print(f"[dim]Audit log: {assessment.output_dir}/icepick.log[/dim]")
     return 0 if assessment.status in ("completed", "partial") else 1
@@ -558,6 +621,33 @@ def _cmd_findings(args) -> int:
     return 0
 
 
+def _cmd_report(args) -> int:
+    from collections import Counter
+    from pathlib import Path
+
+    from icepick.engine import merge_views
+    from icepick.export import render_html, render_markdown
+    try:
+        view = merge_views(args.assessments, runs_dir=args.runs_dir, name=args.name)
+    except (EngineError, FileNotFoundError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return 1
+    out = Path(args.output)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.html").write_text(render_html(view), encoding="utf-8")
+    (out / "summary.md").write_text(render_markdown(view), encoding="utf-8")
+    (out / "assessment.json").write_text(
+        json.dumps(view, indent=2, default=str), encoding="utf-8")
+    c = Counter(f.get("severity") for f in view["findings"])
+    console.print(f"[green]Combined report[/green] ({len(args.assessments)} assessment(s), "
+                  f"{len(view['assets'])} host(s), {len(view['findings'])} finding(s)) "
+                  f"-> {out / 'report.html'}")
+    sev = "  ".join(f"{c[s]} {s}" for s in ("critical", "high", "medium", "low") if c[s])
+    if sev:
+        console.print(f"  findings: {sev}")
+    return 0
+
+
 def _cmd_import(args) -> int:
     from icepick import cve
 
@@ -578,7 +668,7 @@ def _cmd_import(args) -> int:
     except ImportError:
         console.print("[red]httpx is required for `import`:[/red] pip install httpx")
         return 1
-    except Exception as exc:  # network / API errors — report, don't traceback
+    except Exception as exc:  # network / API errors - report, don't traceback
         console.print(f"[red]NVD fetch failed:[/red] {exc}")
         return 1
     console.print(f"[green]Done:[/green] {total} signatures in {dest}")
@@ -678,6 +768,27 @@ def _findings_summary_line(findings: list[dict]) -> str:
     return f"[bold]Findings:[/bold] {'  '.join(parts)}  ({len(findings)} total)"
 
 
+def _credential_summary_line(view: dict) -> str:
+    """Closing engagement tally: accounts enumerated and confirmed credential exposure -
+    the detail a client-style run is really after, beside the severity counts."""
+    from icepick.export import credential_exposure
+    exp = credential_exposure(view)
+    accts = len((view.get("identity") or {}).get("accounts", []))
+    if not exp and not accts:
+        return ""
+    by = {"weak login": 0, "hashes captured": 0, "credential reuse": 0}
+    for kind, _, _ in exp:
+        by[kind] = by.get(kind, 0) + 1
+    bits = [f"{accts} account(s) enumerated"]
+    if by["weak login"]:
+        bits.append(f"[red]{by['weak login']} weak login(s)[/]")
+    if by["hashes captured"]:
+        bits.append(f"[yellow]{by['hashes captured']} hash set(s) captured[/]")
+    if by["credential reuse"]:
+        bits.append(f"[red]{by['credential reuse']} reused[/]")
+    return "[bold]Credentials:[/bold] " + "  ·  ".join(bits)
+
+
 def _render_findings(view: dict) -> None:
     findings = view.get("findings", [])
     console.print(f"[bold cyan]{view['name']}[/bold cyan] "
@@ -694,7 +805,7 @@ def _render_findings(view: dict) -> None:
                       f"{f['verification']} · {f['affected_count']} asset(s))[/dim]")
         for a in f["affected"]:
             pv = " ".join(x for x in (a.get("product"), a.get("version")) if x)
-            det = f" [dim]— {a['detail']}[/dim]" if a.get("detail") else ""
+            det = f" [dim]- {a['detail']}[/dim]" if a.get("detail") else ""
             console.print(f"    {a['asset']}:{a['port']}/{a['protocol']} "
                           f"[green]{a['service']}[/green]"
                           f"{' [dim]' + pv + '[/dim]' if pv else ''}{det}")

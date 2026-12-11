@@ -243,3 +243,28 @@ def test_http_candidate_skips_known_protocols():
     # UDP ports are never HTTP-sniffed.
     assert not engine._http_candidate({"service": "unknown", "port": 9091,
                                        "protocol": "udp"})
+
+
+def test_merge_views_concatenates_and_rebuilds_identity(monkeypatch):
+    from icepick import engine
+    v1 = {"name": "a", "assets": [{"address": "10.0.0.1", "services": []}],
+          "findings": [{"severity": "high", "title": "x"}], "executions": [],
+          "observations": [{"checks": [{"check_id": "enum4linux",
+              "identity": {"domain": "NORTH",
+                           "accounts": [{"username": "krbtgt", "flags": ["disabled"]}]}}]}],
+          "runs": [], "config": {"scope": {"targets": ["10.0.0.1"]}}}
+    v2 = {"name": "b", "assets": [{"address": "10.0.0.2", "services": []}],
+          "findings": [{"severity": "low", "title": "y"}], "executions": [],
+          "observations": [{"checks": [{"check_id": "ldap",
+              "identity": {"domain": "north.sevenkingdoms.local",
+                           "accounts": [{"username": "krbtgt"}]}}]}],
+          "runs": [], "config": {"scope": {"targets": ["10.0.0.2"]}}}
+    monkeypatch.setattr(engine, "load_view", lambda ref, runs_dir="runs":
+                        {"a": v1, "b": v2}[ref])
+    m = engine.merge_views(["a", "b"], name="Combined")
+    assert m["name"] == "Combined"
+    assert len(m["assets"]) == 2 and len(m["findings"]) == 2
+    assert m["config"]["scope"]["targets"] == ["10.0.0.1", "10.0.0.2"]
+    # identity rebuilt across both runs: NORTH + FQDN krbtgt collapse to one account
+    krbtgt = [a for a in m["identity"]["accounts"] if a["username"] == "krbtgt"]
+    assert len(krbtgt) == 1 and krbtgt[0]["domain"] == "north.sevenkingdoms.local"

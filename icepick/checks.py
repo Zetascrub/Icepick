@@ -1,11 +1,11 @@
-"""NSE-backed verification checks — the v0.5 `verify_checks` capability (Live Wire).
+"""NSE-backed verification checks - the v0.5 `verify_checks` capability (Live Wire).
 
 Maps a discovered service to the nmap NSE script(s) that gather real evidence
 for its known weakness, turning a version-hint finding into confirmed evidence.
 
 Two tiers (design: scope-first, safe by default):
-  * safe checks (``active=False``) only enumerate/inspect — they never alter the
-    target — and run by default.
+  * safe checks (``active=False``) only enumerate/inspect - they never alter the
+    target - and run by default.
   * active checks (``active=True``) fire a backdoor/exploit script to *confirm*
     exploitability; they run only when the operator passes ``confirm=True``.
 """
@@ -64,7 +64,7 @@ CHECKS: tuple[NseCheck, ...] = (
              markers=("enabled but not required", "signing disabled")),
     # rootDSE (domain/forest/DC identity) always reads anonymously and is captured
     # as evidence; confirmed only when anonymous bind returns actual directory
-    # objects (sAMAccountName) — the real misconfig. A hardened DC that allows
+    # objects (sAMAccountName) - the real misconfig. A hardened DC that allows
     # rootDSE but denies anonymous search matches no marker and stays inconclusive.
     # maxobjects bounds the search so an open DC can't be dumped wholesale.
     NseCheck("ldap_anon",
@@ -76,7 +76,7 @@ CHECKS: tuple[NseCheck, ...] = (
              ("nfs-showmount", "nfs-ls"), "NFS exports", markers=("/",)),
     # Full RPC service inventory behind the portmapper: reveals which RPC programs
     # (NFS, mountd, nlockmgr, status, ypserv, …) are registered and the dynamic
-    # ports they listen on — useful recon and follow-up surface. Confirmed only
+    # ports they listen on - useful recon and follow-up surface. Confirmed only
     # when a real program beyond the portmapper itself is registered, so a bare
     # rpcbind stays inconclusive. Read-only.
     NseCheck("rpc_enum", ("rpcbind",), ("rpcinfo",),
@@ -89,7 +89,7 @@ CHECKS: tuple[NseCheck, ...] = (
              ("ssh2-enum-algos", "ssh-hostkey", "ssh-auth-methods"),
              "SSH weak host key / KEX / cipher algorithms",
              # Confirmed when the server itself offers a deprecated algorithm (read
-             # directly from its negotiation — not a version guess). A hardened
+             # directly from its negotiation - not a version guess). A hardened
              # server offering only modern algorithms matches none and stays
              # inconclusive, with its host key / auth methods still captured.
              markers=("ssh-dss", "diffie-hellman-group1-sha1",
@@ -128,7 +128,7 @@ CHECKS: tuple[NseCheck, ...] = (
                             "pop3s"), ("ssl-enum-ciphers", "ssl-cert"),
              "TLS configuration"),
     # NTLM identity disclosure: a Windows service's NTLM negotiation leaks the AD
-    # domain, DNS domain, forest/tree name, computer FQDN and OS build — all
+    # domain, DNS domain, forest/tree name, computer FQDN and OS build - all
     # unauthenticated and pre-auth, so it works even on NLA-hardened hosts. Feeds
     # the identity model (see _IDENTITY_EXTRACTORS). Read-only.
     NseCheck("rdp_ntlm_info", ("ms-wbt-server", "rdp"), ("rdp-ntlm-info",),
@@ -164,7 +164,7 @@ def _now() -> str:
 
 def build_argv(host: str, port: int, check: NseCheck) -> list[str]:
     # -Pn: the host is already known up; -sT: connect scan (firewall-reliable);
-    # -sU: UDP (snmp et al., needs root — only reached when the UDP scan that
+    # -sU: UDP (snmp et al., needs root - only reached when the UDP scan that
     # discovered the port already ran, which itself requires root).
     scan = "-sU" if check.udp else "-sT"
     argv = ["nmap", "-Pn", scan, "-p", str(port),

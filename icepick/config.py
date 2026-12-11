@@ -155,7 +155,7 @@ PROFILES = {
         "nmap_args": ["-sT", "-sV", "-T4"],
     },
     "thorough": {
-        "description": "Maximum version detection — slower, catches more detail.",
+        "description": "Maximum version detection - slower, catches more detail.",
         # --version-all probes every service at max intensity; --version-trace keeps
         # the probe evidence. Still a connect scan, no scripts, no OS detection
         # (which would need root). Use when accurate versions matter more than speed.
@@ -165,7 +165,7 @@ PROFILES = {
         "description": "Polite, low-impact timing for fragile or rate-limited hosts.",
         # -T2 (polite) throttles to use less bandwidth and fewer target resources;
         # phase-1 discovery is also slowed (no forced --min-rate) so old/IoT kit
-        # isn't overwhelmed. Not evasion — just light-touch, for reliability.
+        # isn't overwhelmed. Not evasion - just light-touch, for reliability.
         "nmap_args": ["-sT", "-sV", "-T2"],
         "discover_args": ["-sT", "-T2", "--max-retries", "2"],
     },

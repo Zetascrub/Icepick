@@ -1,10 +1,10 @@
 """Optional wrappers for credentialed AD tools found in Exegol / Kali.
 
 Each wrapper activates only when its tool is on PATH (`icepick doctor` reports which
-are present); a missing tool just means that enumeration is skipped — never fatal.
+are present); a missing tool just means that enumeration is skipped - never fatal.
 Passwords are fed to the tool on stdin (impacket prompts for them), never on argv, so
 they never reach the stored evidence. Read-only enumeration only: kerberoasting
-requests service tickets and saves the hashes for *offline* cracking — it does not
+requests service tickets and saves the hashes for *offline* cracking - it does not
 crack them, and genuinely aggressive tools (secretsdump/DCSync, evil-winrm) are
 surfaced for the operator but never auto-run.
 """
