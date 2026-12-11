@@ -27,8 +27,8 @@ dev = [
 icepick = "icepick.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Zetascrub/icepick-dev"
-Repository = "https://github.com/Zetascrub/icepick-dev"
+Homepage = "https://github.com/Zetascrub/Icepick"
+Repository = "https://github.com/Zetascrub/Icepick"
 
 [tool.setuptools]
 packages = ["icepick"]
