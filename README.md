@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.10.0 - _Floodlight_**
+> **v0.11.0 - _Searchlight_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible

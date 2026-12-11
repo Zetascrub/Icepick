@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 # Distribution name on PyPI ("icepick" is taken); the CLI command stays `icepick`.
 name = "icepick-scanner"
-version = "0.10.0"
+version = "0.11.0"
 description = "IcePick — a scope-first, evidence-rich security-testing orchestrator."
 authors = [{ name = "Thomas O'Donnell" }]
 readme = "README.md"
@@ -27,8 +27,8 @@ dev = [
 icepick = "icepick.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Zetascrub/Icepick"
-Repository = "https://github.com/Zetascrub/Icepick"
+Homepage = "https://github.com/Zetascrub/icepick-dev"
+Repository = "https://github.com/Zetascrub/icepick-dev"
 
 [tool.setuptools]
 packages = ["icepick"]

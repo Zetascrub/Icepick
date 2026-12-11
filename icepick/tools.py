@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import re
 import shutil
 import socket
@@ -26,6 +27,10 @@ _TLS = {"https", "https-alt", "ssl/http", "smtps", "imaps", "pop3s", "ldapssl",
 _TLS_PORTS = {443, 8443, 9443, 990, 465, 636, 993, 995, 3269, 5986}
 _SMB = {"netbios-ssn", "microsoft-ds", "smb"}
 _SMB_PORTS = {139, 445}
+# WinRM speaks HTTP but is not a browsable web app (mirror webrecon.WINRM_PORTS).
+_WINRM_PORTS = {5985, 5986, 47001}
+# Web-app adapters that only make sense against a real HTML/web app, not WinRM.
+_WINRM_DROP = {"content_discovery", "sqlmap", "screenshot"}
 _DNS = {"domain", "dns"}
 _DNS_PORTS = {53}
 
@@ -132,7 +137,7 @@ class NucleiAdapter(_Base):
                 "-timeout", "6", "-retries", "1"]
         started = _now()
         out, err, code = _run(argv, timeout)
-        hits = []
+        hits, structured = [], []
         for line in out.splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -142,10 +147,15 @@ class NucleiAdapter(_Base):
             except json.JSONDecodeError:
                 continue
             sev = (j.get("info") or {}).get("severity", "?")
-            hits.append(f"{sev}: {j.get('template-id')} @ {j.get('matched-at', url)}")
+            tid = j.get("template-id")
+            matched = j.get("matched-at", url)
+            hits.append(f"{sev}: {tid} @ {matched}")
+            structured.append({"severity": sev, "template": tid, "matched_at": matched})
         verdict = "confirmed" if hits else "inconclusive"
-        return self._result(argv, out, err, code, started, verdict,
-                            _excerpt(hits), [h.split(':', 1)[0] for h in hits])
+        r = self._result(argv, out, err, code, started, verdict,
+                         _excerpt(hits), [h.split(':', 1)[0] for h in hits])
+        r["hits"] = structured   # per-template routing/severity for findings
+        return r
 
 
 class ContentDiscoveryAdapter(_Base):
@@ -202,11 +212,20 @@ class ContentDiscoveryAdapter(_Base):
         with contextlib.suppress(OSError):
             os.unlink(wl)
         found = _parse_discovery(out, self.tool)
-        sensitive = [f for f in found if _SENSITIVE.search(f["url"])]
+        # A sensitive name only counts as exposed if it was actually served: not
+        # 401/403 (access-controlled) and not an empty 200 (e.g. phpMyAdmin's
+        # phpinfo.php returns 200 with a zero-length body and discloses nothing).
+        sensitive = [f for f in found if _SENSITIVE.search(f["url"])
+                     and f["status"] not in (401, 403) and f.get("length") != 0]
         verdict = "confirmed" if sensitive else "inconclusive"
         lines = [f"{f['status']} {f['url']}" for f in (sensitive or found)]
-        return self._result(argv, out, err, code, started, verdict,
-                            _excerpt(lines), [f["url"] for f in found])
+        r = self._result(argv, out, err, code, started, verdict,
+                         _excerpt(lines), [f["url"] for f in found])
+        # Full structured hit list (status+url) for findings routing: the text
+        # output above is sensitive-only when a sensitive hit exists and is
+        # length-capped, so known paths (e.g. /certsrv) would otherwise be lost.
+        r["paths"] = found
+        return r
 
 
 def _parse_discovery(out: str, tool: str) -> list[dict]:
@@ -221,12 +240,14 @@ def _parse_discovery(out: str, tool: str) -> list[dict]:
             except json.JSONDecodeError:
                 continue
             if j.get("type") == "response" and j.get("url"):
-                found.append({"url": j["url"], "status": j.get("status", "?")})
+                found.append({"url": j["url"], "status": j.get("status", "?"),
+                              "length": j.get("content_length")})
     else:  # ffuf json blob
         try:
             j = json.loads(out)
             for r in j.get("results", []):
-                found.append({"url": r.get("url", ""), "status": r.get("status", "?")})
+                found.append({"url": r.get("url", ""), "status": r.get("status", "?"),
+                              "length": r.get("length")})
         except json.JSONDecodeError:
             pass
     return found
@@ -340,6 +361,8 @@ class ScreenshotAdapter(_Base):
     ext = "png"
 
     def available(self):
+        if os.environ.get("ICEPICK_NO_SCREENSHOTS"):
+            return False
         return _browser() is not None
 
     def applies(self, service, port):
@@ -576,6 +599,20 @@ class DnsReconAdapter(_Base):
         raw.append("# version.bind\n" + ver_out)
         if ver_out.strip():
             lines.append("version.bind: " + ver_out.strip().strip('"'))
+        # Recursion check: query a name the server isn't authoritative for and look
+        # for the RA (recursion available) flag the server sets when it offers it.
+        rec_out, _, _ = _run(["dig", f"@{asset}", "-p", str(port), "+recurse",
+                              "-t", "a", "example.com"], timeout)
+        argvs.append(f"dig @{asset} +recurse a example.com")
+        raw.append("# recursion probe\n" + rec_out)
+        # Open recursion only if the server actually recursed and resolved the
+        # name (NOERROR + a real ANSWER section) - a hardened resolver may
+        # advertise the RA flag yet REFUSE queries from outside its allow-list.
+        recursion = bool(re.search(r"flags:[^;]*\bra\b", rec_out)
+                         and re.search(r"status:\s*NOERROR", rec_out)
+                         and re.search(r"ANSWER SECTION", rec_out))
+        if recursion:
+            lines.append("open recursion confirmed (resolved external name)")
         # Attempt a zone transfer for the host's own domain, when one is known.
         domain = (hostname or "").split(".", 1)[1] if hostname and "." in hostname else None
         axfr_hit = False
@@ -588,7 +625,7 @@ class DnsReconAdapter(_Base):
             if len(records) > 1:   # more than the SOA => transfer succeeded
                 axfr_hit = True
                 lines.append(f"zone transfer of {domain} succeeded: {len(records)} records")
-        verdict = "confirmed" if axfr_hit else "inconclusive"
+        verdict = "confirmed" if (axfr_hit or recursion) else "inconclusive"
         return self._result(argvs, "\n".join(raw), "", 0, started,
                             verdict, _excerpt(lines) or "no DNS findings", argvs)
 
@@ -952,6 +989,16 @@ def _relevant_hit(title: str, token: str) -> bool:
     return bool(token) and re.search(rf"\b{re.escape(token)}\b", title, re.I) is not None
 
 
+def _version_relevant(title: str, target_major: str | None) -> bool:
+    """Drop a hit whose title names only other major version(s) than the target
+    (e.g. 'Apache Tomcat mod_jk 1.2.20' for Apache 2.2.8). Titles with no version
+    token stay (can't tell); a shared major keeps the hit."""
+    if not target_major:
+        return True
+    majors = re.findall(r"\b(\d+)\.\d", title)
+    return not majors or target_major in majors
+
+
 def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
     """Offline Exploit-DB lookup for a product+version. A *lead* on the suspected
     version, never proof the service is vulnerable. Returns hits + provenance."""
@@ -959,14 +1006,18 @@ def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
     started = _now()
     out, err, code = _run(argv, timeout)
     token = _primary_token(product)
+    tmaj = re.match(r"(\d+)", (version or "").strip())
+    tmaj = tmaj.group(1) if tmaj else None
     hits: list[dict] = []
     try:
         for r in (json.loads(out).get("RESULTS_EXPLOIT") or []):
             title = r.get("Title", "")
             if not _relevant_hit(title, token):      # drop substring false positives
                 continue
+            if not _version_relevant(title, tmaj):   # drop a different major version
+                continue
             hits.append({"title": title, "id": r.get("EDB-ID", ""),
-                         "path": r.get("Path", "")})
+                         "path": r.get("Path", ""), "type": (r.get("Type") or "").lower()})
     except json.JSONDecodeError:
         pass
     return {"hits": hits, "argv": argv, "raw": out, "stderr": err,
@@ -976,8 +1027,18 @@ def searchsploit(product: str, version: str, timeout: float = 60) -> dict:
 
 def select_adapters(service: str, port: int, confirm: bool) -> list[_Base]:
     """Installed, applicable adapters (active ones only when confirm=True)."""
-    return [a for a in ADAPTERS if a.applies(service, port)
-            and (confirm or not a.active) and a.available()]
+    sel = [a for a in ADAPTERS if a.applies(service, port)
+           and (confirm or not a.active) and a.available()]
+    ids = {a.id for a in sel}
+    # Native TLS is a fallback for when sslscan is absent; running both just
+    # yields two findings for one endpoint, so drop it when sslscan is present.
+    if "sslscan" in ids:
+        sel = [a for a in sel if a.id != "tls_native"]
+    # nmap labels WinRM (5985/5986/47001) as http/https, but dirbusting and SQLi
+    # crawling a SOAP endpoint is pure noise; TLS and nuclei still carry signal.
+    if port in _WINRM_PORTS:
+        sel = [a for a in sel if a.id not in _WINRM_DROP]
+    return sel
 
 
 def missing_adapters(service: str, port: int, confirm: bool) -> list[str]:

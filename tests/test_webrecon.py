@@ -178,8 +178,36 @@ def test_web_findings_cover_headers_methods_paths():
     assert "web.exposure.path" in rules                       # robots.txt -> default
 
 
+def test_web_findings_demote_403_and_empty_200():
+    obs = _obs_with_web({
+        "reachable": True, "security_headers": {"missing": []},
+        "paths": [
+            {"path": "/server-status", "status": 403, "length": 200},  # protected
+            {"path": "/.htaccess", "status": 403, "length": 150},       # protected
+            {"path": "/phpinfo.php", "status": 200, "length": 0},       # empty -> drop
+            {"path": "/phpMyAdmin/", "status": 200, "length": 4096},    # real
+        ],
+    })
+    rules = {t[0]: t for t in _web_findings(obs)}
+    assert "web.exposure.status" not in rules          # 403 is not "exposed"
+    assert "web.exposure.phpinfo" not in rules         # empty 200 discloses nothing
+    assert "web.exposure.adminapp" in rules            # served 200 still flagged
+    prot = [t for t in _web_findings(obs) if t[0] == "web.path.protected"]
+    assert len(prot) == 2 and all(t[2] == "informational" for t in prot)
+
+
 def test_web_findings_skip_unreachable():
     assert list(_web_findings(_obs_with_web({"reachable": False}))) == []
+
+
+def test_winrm_not_treated_as_web():
+    from icepick import findings, webrecon
+    assert webrecon.is_web_service("http", 5985) is False
+    assert webrecon.is_winrm({"port": 47001, "product": ""})
+    assert webrecon.is_winrm({"port": 80, "product": "Microsoft HTTPAPI httpd"})
+    obs = [{"state": "open", "service": "http", "port": 5985, "asset": "h",
+            "key": "h:5985", "product": "Microsoft HTTPAPI httpd", "version": "2.0"}]
+    assert "cleartext.http" not in {f.rule_id for f in findings.build_findings(obs)}
     assert list(_web_findings({"asset": "h", "port": 80, "protocol": "tcp",
                                "service": "http"})) == []
 
@@ -297,3 +325,14 @@ def test_framework_exposure_findings_classified():
     assert got["web.exposure.secrets"] == "high"           # wp-config backup
     assert got["web.enum.users"] == "medium"               # REST user enum
     assert got["web.exposure.sourcemap"] == "low"
+
+
+def test_has_injectable_surface():
+    from icepick.webrecon import has_injectable_surface
+    assert has_injectable_surface({"forms": True, "paths": []})
+    assert has_injectable_surface({"forms": False,
+                                   "paths": [{"path": "/search?q=1"}]})
+    # static site: no form, no query parameter -> nothing for sqlmap to test
+    assert not has_injectable_surface({"forms": False,
+                                       "paths": [{"path": "/iisstart.png"}]})
+    assert not has_injectable_surface({})

@@ -89,10 +89,29 @@ def test_build_findings_emits_cve_finding(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("raw,norm", [
     ("4.7p1 Debian 8ubuntu1", "4.7p1"), ("8.3.0 - 8.3.7", "8.3.0"),
-    ("3.X - 4.X", "3"), ("2.3.4", "2.3.4"), ("5.0.51a-3ubuntu5", "5.0.51a"),
+    ("3.X - 4.X", None), ("2.3.4", "2.3.4"), ("5.0.51a-3ubuntu5", "5.0.51a"),
 ])
 def test_normalize_version(raw, norm):
     assert cve._normalize_version(raw) == norm
+
+
+def test_coyote_connector_is_not_matched():
+    # Apache Tomcat Coyote connector: version 1.1 is the connector, not a Tomcat
+    # release, and the product is not Apache httpd. No product/version to match.
+    obs = {"product": "Apache Tomcat/Coyote JSP engine", "version": "1.1",
+           "cpes": ["cpe:/a:apache:http_server"], "banner": ""}
+    assert cve.products_from_obs(obs) == []
+
+
+def test_free_text_tomcat_maps_to_tomcat():
+    obs = {"product": "Apache Tomcat", "version": "8.5.0", "cpes": [], "banner": ""}
+    assert cve.products_from_obs(obs) == [("tomcat", "8.5.0")]
+
+
+def test_unversioned_service_yields_no_cve():
+    # "Ruby DRb RMI" with no version must not synthesise one.
+    obs = {"product": "Ruby DRb RMI", "version": None, "cpes": [], "banner": ""}
+    assert cve.products_from_obs(obs) == []
 
 
 def test_products_from_obs_one_version_per_product():
@@ -130,3 +149,18 @@ def test_exploit_lead_is_a_suspected_finding():
     assert exp and "Public exploit available for vsftpd 2.3.4" in exp[0].title
     assert exp[0].verification != "confirmed"      # a lead, never verified
     assert "EDB-17491" in exp[0].references
+
+
+@pytest.mark.parametrize("etypes,sev", [
+    (["dos"], "low"), (["local"], "medium"), (["webapps", "local"], "medium"),
+    (["remote", "dos"], "high"), ([], "high"),
+])
+def test_exploit_lead_severity_by_type(etypes, sev):
+    from icepick import findings
+    obs = {"state": "open", "asset": "h", "protocol": "tcp", "port": 3306,
+           "service": "mysql", "product": "MySQL", "version": "5.0.51a",
+           "verification": "suspected", "checks": [
+               {"check_id": "exploit_research", "verdict": "inconclusive",
+                "detail": ["MySQL 5.0 exploit"], "refs": ["EDB-1"], "etypes": etypes}]}
+    exp = [f for f in findings.build_findings([obs]) if f.category == "exploit"]
+    assert exp and exp[0].severity == sev

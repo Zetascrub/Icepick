@@ -1,4 +1,6 @@
 """v0.5 Live Wire: NSE-backed verification checks and engine wiring."""
+from pathlib import Path
+
 import pytest
 
 from icepick import checks, engine
@@ -88,6 +90,16 @@ def test_decide_marker_confirms_else_inconclusive():
     assert checks.decide(evidence_only, {"x": "TLSv1.2 ciphers"}) == "inconclusive"
 
 
+def test_decide_script_error_is_distinct():
+    chk = checks.CHECKS[0]  # ftp, markers=("vulnerable",)
+    # a thrown NSE script is "error", not a clean negative
+    assert checks.decide(chk, {"x": "ERROR: Script execution failed (use -d to debug)"}) \
+        == "error"
+    # but if another script in the same check confirmed, the confirm wins
+    assert checks.decide(chk, {"a": "VULNERABLE: backdoor",
+                               "b": "ERROR: Script execution failed"}) == "confirmed"
+
+
 # ---- engine wiring ---------------------------------------------------------
 
 class _Stub:
@@ -159,6 +171,77 @@ def test_run_checks_confirmed_upgrades_verification(ftp_assessment, monkeypatch)
     # The finding inherits the confirmed verification.
     ftp_find = [f for f in view["findings"] if "ftp" in f["rule_id"]]
     assert ftp_find and ftp_find[0]["verification"] == "confirmed"
+
+
+def test_check_evidence_filenames_include_host(tmp_path, monkeypatch):
+    # Same check + port on two hosts must not overwrite each other's evidence.
+    monkeypatch.setattr(checks, "nmap_present", lambda: True)
+
+    class _TwoFtp:
+        def dependencies(self):
+            return [Dependency("nmap", present=True, version="7.94")]
+
+        def run(self, ctx):
+            svc = [Service(port=21, protocol="tcp", name="ftp",
+                           product="vsftpd", version="2.3.4")]
+            result = ScanResult(assets=[Asset(address="10.0.0.1", services=svc),
+                                        Asset(address="10.0.0.2", services=svc)])
+            ex = Execution(id=f"nmap_service_enum-{ctx.run_id}", module="nmap_service_enum",
+                           tool="nmap", tool_version="7.94", argv=["nmap", "stub"],
+                           started_at="t0", ended_at="t1", exit_code=0, status="completed")
+            return ModuleResult(result=result, executions=[ex], status="completed")
+
+    def fake_run_check(host, port, check, timeout=120):
+        return {"check_id": check.id, "title": check.title, "active": check.active,
+                "scripts": list(check.scripts), "argv": ["nmap", "stub"], "xml": "<x/>",
+                "stderr": "", "exit_code": 0, "started_at": "t0", "ended_at": "t1",
+                "outputs": {}, "verdict": "inconclusive", "output": ""}
+
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", _TwoFtp)
+    monkeypatch.setattr(checks, "run_check", fake_run_check)
+    cfg = AssessmentConfig(name="lab", scope=Scope(targets=["10.0.0.1", "10.0.0.2"]),
+                           ports="21", output_dir=str(tmp_path))
+    assessment = run_assessment(cfg)
+    run_checks(assessment.output_dir, confirm=True)
+
+    files = sorted(p.name for p in
+                   (Path(assessment.output_dir) / "evidence" / "nse_check").iterdir())
+    backdoor = [f for f in files if f.startswith("ftp_vsftpd_backdoor-")]
+    assert len(backdoor) == 2, backdoor               # one per host, not overwritten
+    assert any("10-0-0-1" in f for f in backdoor)
+    assert any("10-0-0-2" in f for f in backdoor)
+
+
+def test_cred_reuse_skips_operator_supplied(tmp_path, monkeypatch):
+    from icepick import smb_enum
+    from icepick.credentials import Credential, Credentials
+    monkeypatch.setattr(smb_enum, "available", lambda: True)
+    monkeypatch.setattr(smb_enum, "enumerate_shares",
+                        lambda host, cred: {"readable": ["C$"], "notable": []})
+
+    class _TwoSmb:
+        def dependencies(self):
+            return [Dependency("nmap", present=True, version="7.94")]
+
+        def run(self, ctx):
+            svc = [Service(port=445, protocol="tcp", name="microsoft-ds")]
+            result = ScanResult(assets=[Asset(address="10.0.0.1", services=svc),
+                                        Asset(address="10.0.0.2", services=svc)])
+            ex = Execution(id=f"nmap_service_enum-{ctx.run_id}", module="nmap_service_enum",
+                           tool="nmap", tool_version="7.94", argv=["nmap", "stub"],
+                           started_at="t0", ended_at="t1", exit_code=0, status="completed")
+            return ModuleResult(result=result, executions=[ex], status="completed")
+
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", _TwoSmb)
+    cfg = AssessmentConfig(name="lab", scope=Scope(targets=["10.0.0.1", "10.0.0.2"]),
+                           ports="445", output_dir=str(tmp_path))
+    a = run_assessment(cfg)
+    supplied = Credentials([Credential("smb", "robb.stark", "pw",
+                                       domain="NORTH", source="file")])
+    view = engine.run_smb_authed_enum(a.output_dir, credentials=supplied)
+    seen = [c["check_id"] for o in view["observations"] for c in o.get("checks", [])]
+    assert "smb_authed" in seen        # the authed enum still ran on both hosts
+    assert "cred_reuse" not in seen    # a supplied account is not "credential reuse"
 
 
 def test_ssh_enum_is_safe_and_confirms_on_weak_algorithms():

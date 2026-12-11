@@ -3,6 +3,71 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.11.0] - "Searchlight" - 2026-12-11
+
+**Theme: Searchlight.** Light up the Active Directory attack surface, read-only, and
+harden the signal against false positives. A domain-focused enumeration epic -
+delegation, certificate services, DCSync rights, Kerberoasting and domain hygiene -
+plus a pass over the engagement findings to cut noise and surface what was being
+missed. Validated against GOAD-Light.
+
+### Added
+- AD delegation attack-surface (read-only): unconstrained, constrained
+  (msDS-AllowedToDelegateTo) and resource-based constrained delegation, plus risky
+  accounts (PASSWD_NOTREQD, adminCount residue, SID history, shadow-credential key
+  links).
+- AD Certificate Services enumeration: native CA / certificate-template inventory,
+  with certipy used for accurate ESC confirmation. ESC-suspected templates are
+  filtered by who can actually enroll and by what a CA actually publishes, so the
+  finding reflects a real path, not a theoretical template.
+- DCSync-rights detection on the domain head (principals outside the built-in admin
+  tiers granted DS-Replication-Get-Changes[-All]).
+- gMSA password-reader enumeration (who can retrieve each managed account's password).
+- Native Kerberoastable detection (user SPNs via LDAP; krbtgt and disabled accounts
+  excluded).
+- Domain-wide hygiene: machine-account quota, krbtgt password age, duplicate SPNs,
+  and weak domain password policy.
+- Native security-descriptor (DACL) parser backing the delegation/DCSync/gMSA checks.
+- Authenticating-account identification and privilege classification (whoami), and a
+  wizard step to collect credentials for authenticated enumeration.
+- `--level quick|standard|complete` depth presets (scope + depth + intrusiveness in
+  one flag); `complete` == `--profile thorough --ports all --udp --confirm`.
+- `ICEPICK_MAX_WORKERS` and `ICEPICK_NO_SCREENSHOTS` environment knobs for
+  memory-constrained runs.
+- DNS recon: open-recursion detection (confirmed by actually resolving an external
+  name) and server-id disclosure, folded into `dns_recon`.
+- AD CS web enrollment (`/certsrv`, `/certenroll`) and other known content-discovery
+  paths are surfaced as their own findings.
+
+### Changed
+- nuclei findings are split per template at each hit's own severity, instead of one
+  rolled-up finding at the single worst severity.
+- Redundant `exposed.*` findings are suppressed when a confirmed check already proves
+  the service; a surviving exposure on a domain controller is annotated as role-expected.
+- The native TLS check yields to sslscan when it is present (one TLS finding per
+  endpoint, not two).
+- A `Legacy/EOL software` finding is suppressed when a CVE finding already covers the
+  same service.
+- WinRM / WS-Management (Microsoft HTTPAPI on 5985/5986/47001) is no longer treated as
+  a web app: no cleartext-HTTP finding and no dirbusting/SQLi/screenshot against it.
+- sqlmap is skipped on web services with no injectable surface (no form or
+  query-parameter path), so static sites no longer trigger a no-op crawl.
+
+### Fixed
+- Evidence filenames include the host, so the same check across hosts no longer
+  overwrites raw artefacts.
+- 401/403 and empty-200 responses are no longer reported as web exposures.
+- Operator-supplied credentials are no longer flagged as credential reuse.
+- CVE matcher no longer misfires on the Tomcat Coyote connector version or on
+  major-only version ranges.
+- searchsploit leads filter by version relevance, take severity from the exploit type,
+  and skip NTP protocol-version matches.
+- A thrown NSE script reports an `error` verdict, distinct from a clean negative.
+- Open DNS recursion requires actual resolution, not just the RA header flag.
+- A non-numeric `ICEPICK_MAX_WORKERS` falls back to the default instead of crashing the
+  CLI at import.
+- `--level` presets yield to a loaded config file (explicit flags still win).
+
 ## [0.10.0] - "Floodlight" - 2026-12-11
 
 **Theme: Floodlight.** Surface the engagement payoff - enumerated accounts, captured

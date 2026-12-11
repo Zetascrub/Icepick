@@ -67,6 +67,18 @@ def main(argv: list[str] | None = None) -> int:
     return _cmd_wizard()
 
 
+# Depth presets spanning scope + intrusiveness, so one word replaces the
+# flag soup (--ports all --udp --confirm ...). Explicit flags still win.
+_LEVELS = {
+    "quick": {"ports": "top-1000", "profile": "safe", "udp": False,
+              "deep": False, "confirm": False},
+    "standard": {"ports": "all", "profile": "safe", "udp": False,
+                 "deep": True, "confirm": False},
+    "complete": {"ports": "all", "profile": "thorough", "udp": True,
+                 "deep": True, "confirm": True},
+}
+
+
 def _add_scan_args(s: argparse.ArgumentParser) -> None:
     """Target/port/output args shared by `scan` and `enumerate`."""
     s.add_argument("--config", help="assessment config YAML")
@@ -75,6 +87,10 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--exclude", action="append", default=[], help="exclusion (repeatable)")
     s.add_argument("--name", help="assessment name")
     s.add_argument("--profile", default=None, choices=sorted(PROFILES))
+    s.add_argument("--level", default=None, choices=sorted(_LEVELS),
+                   help="depth preset: quick (top-1000, no deep), standard (all "
+                        "TCP + deep), complete (all TCP+UDP, deep, active). "
+                        "Explicit --ports/--profile/--udp/--deep/--confirm override it.")
     s.add_argument("--ports", default=None,
                    help="port spec, 'top-100', 'top-1000', or 'all' (full 1-65535 sweep)")
     s.add_argument("--udp", action="store_true",
@@ -213,14 +229,23 @@ def _config_from_args(args) -> AssessmentConfig:
             name=args.name or "assessment",
             scope=Scope(targets=targets, exclusions=list(args.exclude)),
         )
-    # Flag overrides (apply on top of a loaded config too).
+    # Flag overrides (apply on top of a loaded config too). A --level preset is
+    # for the config-less CLI path: a loaded config is authoritative for scan
+    # scope, so level fills profile/ports/udp only when no config was given.
+    # Explicit flags still win either way.
+    lvl = _LEVELS.get(getattr(args, "level", None) or "", {})
+    use_level = bool(lvl) and not args.config
     if args.name:
         cfg.name = args.name
     if args.profile:
         cfg.profile = args.profile
+    elif use_level and lvl.get("profile"):
+        cfg.profile = lvl["profile"]
     if args.ports:
         cfg.ports = args.ports
-    if getattr(args, "udp", False):
+    elif use_level and lvl.get("ports"):
+        cfg.ports = lvl["ports"]
+    if getattr(args, "udp", False) or (use_level and lvl.get("udp")):
         cfg.udp = True
     if args.output:
         cfg.output_dir = args.output
@@ -249,8 +274,11 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
         return 2
     for w in dict.fromkeys(warnings):
         console.print(f"[yellow]warn[/yellow] {w}")
-    return _run(cfg, quiet=args.quiet, web=args.web, deep=args.deep or enumerate_all,
-                confirm=args.confirm, gentle=args.gentle, credentials=creds,
+    lvl = _LEVELS.get(getattr(args, "level", None) or "", {})
+    return _run(cfg, quiet=args.quiet, web=args.web,
+                deep=args.deep or enumerate_all or lvl.get("deep", False),
+                confirm=args.confirm or lvl.get("confirm", False),
+                gentle=args.gentle, credentials=creds,
                 json_out=getattr(args, "json", False))
 
 
@@ -425,12 +453,35 @@ def _ask_ports() -> str:
     return val
 
 
+def _ask_credentials():
+    """Optionally collect credentials for authenticated enumeration. Secrets are read
+    hidden and never echoed or written to disk/logs. Returns a Credentials or None."""
+    from icepick.credentials import Credential, Credentials, _split_principal
+    if not Confirm.ask("Add credentials for authenticated enumeration (AD/SMB)?",
+                       default=False):
+        return None
+    console.print("[dim]Username as DOMAIN\\user or user@domain. Blank username to finish. "
+                  "Secrets are hidden and never written to disk or logs.[/dim]")
+    items = []
+    while True:
+        user = Prompt.ask("  Username (blank to finish)", default="").strip()
+        if not user:
+            break
+        secret = Prompt.ask("  Password", password=True)
+        domain, username = _split_principal(user)
+        cred = Credential("*", username, secret, domain, "wizard")
+        items.append(cred)
+        console.print(f"  [green]added[/green] {cred.principal} [dim](secret set)[/dim]")
+    return Credentials(items) if items else None
+
+
 def _cmd_wizard() -> int:
     console.print(f"[bold cyan]IcePick[/bold cyan] v{__version__} - {__codename__}")
     console.print("[dim]Interactive assessment setup. Ctrl-C to abort.[/dim]\n")
     if not _warn_missing_tools(quiet=False):
         console.print("[yellow]Aborted.[/yellow]")
         return 0
+    creds = None
     try:
         name = Prompt.ask("Assessment name", default="lab-assessment")
         scope_file = Prompt.ask("Scope file (blank to type targets)", default="")
@@ -445,6 +496,7 @@ def _cmd_wizard() -> int:
         deep = Confirm.ask(
             "Run full enumeration? (web discovery, nuclei, service checks - "
             "slower, active)", default=(profile == "thorough"))
+        creds = _ask_credentials()
         cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
                                profile=profile, ports=ports)
         cfg.validate()
@@ -455,15 +507,22 @@ def _cmd_wizard() -> int:
         console.print("\n[yellow]Aborted.[/yellow]")
         return 130
 
+    # Authenticated checks run only in full enumeration; credentials imply you want them.
+    if creds and not deep:
+        console.print("[dim]Credentials supplied - enabling full enumeration so they are "
+                      "used for authenticated checks.[/dim]")
+        deep = True
+    cred_note = f", {len(creds.items)} credential(s)" if creds else ""
     console.print(f"\n[bold]Review[/bold]: {len(cfg.resolved_targets())} target(s), "
                   f"profile [cyan]{cfg.profile}[/cyan], ports {cfg.ports}, "
-                  f"enumeration [cyan]{'full' if deep else 'scan-only'}[/cyan]")
+                  f"enumeration [cyan]{'full' if deep else 'scan-only'}[/cyan]{cred_note}")
     if not Confirm.ask("Run this assessment?", default=True):
         console.print("[yellow]Cancelled.[/yellow]")
         return 0
     # Full enumeration is opted into as "active" above, so enable active checks too.
     # Tools were already checked at wizard start; don't ask again.
-    return _run(cfg, quiet=False, deep=deep, confirm=deep, check_tools=False)
+    return _run(cfg, quiet=False, deep=deep, confirm=deep, check_tools=False,
+                credentials=creds)
 
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
@@ -751,7 +810,7 @@ def _cmd_check(args) -> int:
 
 
 _VERIF_STYLE = {"confirmed": "green", "inconclusive": "yellow",
-                "not_verified": "dim", "suspected": "cyan"}
+                "not_verified": "dim", "suspected": "cyan", "error": "red"}
 _SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow",
               "low": "cyan", "informational": "dim"}
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from icepick import cve
+from icepick import cve, webrecon
 
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
 # Highest corroboration present wins when rolling observation verification up.
@@ -284,10 +284,20 @@ def _web_findings(obs: dict):
     # Interesting paths that exist.
     for entry in web.get("paths") or []:
         path, status = entry.get("path"), entry.get("status")
+        length = entry.get("length")
+        # 401/403: the path exists but is access-controlled, not exposed. A 200
+        # with an empty body disclosed nothing. Neither is a real exposure.
+        if status in (401, 403):
+            yield ("web.path.protected", "web", "informational",
+                   f"Path exists but is access-controlled: {path}",
+                   "No action needed; access to the path is restricted.",
+                   path, f"HTTP {status}")
+            continue
+        if status == 200 and length == 0:
+            continue
         rid, sev, title, fix = _WEB_PATH_RULES.get(path, _WEB_PATH_DEFAULT)
-        note = f"HTTP {status}" + (" (protected)" if status in (401, 403) else "")
         yield (rid, "web", sev, f"{title}" if path in _WEB_PATH_RULES
-               else f"{title}: {path}", fix, path, note)
+               else f"{title}: {path}", fix, path, f"HTTP {status}")
 
     # Server-generated directory listings (source/file disclosure).
     for path in web.get("directory_listing") or []:
@@ -295,6 +305,50 @@ def _web_findings(obs: dict):
                f"Directory listing enabled: {path}",
                "Disable automatic directory indexing (Options -Indexes / autoindex off).",
                f"dirlist:{path}", f"listing at {path}")
+
+
+# A content-discovery hit URL -> its path component.
+_URL_PATH = re.compile(r"https?://[^/\s]+(/\S*)")
+# AD CS web enrollment: certsrv is the enrollment web app (an NTLM-relay / ESC8
+# target), certenroll the CA cert/CRL distribution point. Their presence is the
+# signal, so flag them even on 401 (IIS Windows auth on certsrv is the norm).
+_ADCS_PATHS = {"/certsrv", "/certenroll"}
+
+
+def _content_discovery_findings(obs: dict):
+    """Route active content-discovery (feroxbuster) results through the web-path
+    ruleset: raise the specific finding for any known-interesting path found, and
+    an AD CS finding when the certsrv/certenroll enrollment surface appears.
+    Unknown paths stay in the generic content_discovery finding, keeping
+    feroxbuster's bulk 200/301 noise out of the findings list. Reads the check's
+    structured `paths` (full status+url list), not the length-capped, sometimes
+    sensitive-only text output."""
+    seen: set[str] = set()
+    adcs_status = None
+    for c in obs.get("checks", []):
+        if c.get("check_id") != "content_discovery":
+            continue
+        for hit in c.get("paths") or []:
+            m = _URL_PATH.search(hit.get("url") or "")
+            if not m:
+                continue
+            path, status = (m.group(1).rstrip("/") or "/"), hit.get("status")
+            if path in _ADCS_PATHS:
+                adcs_status = adcs_status or status
+            elif status == 200 and path not in seen:
+                rule = _WEB_PATH_RULES.get(path) or _WEB_PATH_RULES.get(path + "/")
+                if rule:
+                    seen.add(path)
+                    rid, sev, title, fix = rule
+                    yield (rid, "web", sev, title, fix, path, f"HTTP {status}")
+    if adcs_status is not None:
+        yield ("web.exposure.adcs", "web", "medium",
+               "AD CS web enrollment exposed",
+               "Active Directory Certificate Services web enrollment is reachable. "
+               "It is a prime NTLM-relay target (ESC8): restrict it to trusted hosts, "
+               "enable channel binding / Extended Protection, and review certificate "
+               "template enrollment rights.",
+               "web.exposure.adcs", f"certsrv/certenroll reachable (HTTP {adcs_status})")
 
 
 def _parse_major_minor(version: str | None) -> tuple[int, int] | None:
@@ -380,6 +434,72 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                        "the enumerated admins as high-value targets, enforce "
                        "least-privilege group membership, and tier administrative "
                        "accounts."),
+    "ad_delegation": ("high", "Kerberos delegation lets these accounts impersonate other "
+                      "users to back-end services. Remove unconstrained delegation (clear "
+                      "'Trust this computer for delegation to any service'); scope or remove "
+                      "constrained delegation (msDS-AllowedToDelegateTo) and resource-based "
+                      "constrained delegation (msDS-AllowedToActOnBehalfOfOtherIdentity); and "
+                      "mark sensitive/admin accounts 'Account is sensitive and cannot be "
+                      "delegated' or add them to Protected Users."),
+    "ad_kerberoastable": ("medium", "These user accounts have a servicePrincipalName, so any "
+                          "authenticated user can request their Kerberos service ticket and "
+                          "crack it offline (Kerberoasting). Use gMSA or long (25+ char) "
+                          "managed passwords for service accounts, and remove unused SPNs."),
+    "ad_risky_accounts": ("medium", "These accounts carry weak directory settings: password "
+                          "not required (PASSWD_NOTREQD), protected-admin adminCount "
+                          "leftovers, SID history, or shadow-credential key links "
+                          "(msDS-KeyCredentialLink). Enforce password requirements, clean up "
+                          "adminCount/adminSDHolder residue, clear stale sIDHistory, and "
+                          "audit key-credential links for abuse."),
+    "ad_machine_account_quota": ("medium", "ms-DS-MachineAccountQuota is above 0, so any "
+                                 "authenticated user can join computer accounts to the "
+                                 "domain. Set it to 0 and delegate machine joins to a "
+                                 "dedicated group; a non-zero quota enables RBCD and "
+                                 "noPac-style privilege escalation."),
+    "ad_weak_password_policy": ("medium", "The domain password policy is weak (short minimum "
+                                "length, no account lockout, and/or complexity disabled). "
+                                "Enforce a longer minimum length (14+), enable complexity, and "
+                                "set a lockout threshold so online password guessing and "
+                                "spraying are slowed and detectable."),
+    "ad_krbtgt_stale": ("medium", "The krbtgt account password is old. Rotate it (twice, "
+                        "with a gap longer than ticket lifetime) on a regular schedule; a "
+                        "stale krbtgt lets any previously forged golden ticket stay valid."),
+    "ad_duplicate_spn": ("low", "The same servicePrincipalName is registered on more than "
+                         "one account, which breaks Kerberos for that service and can mask "
+                         "a malicious SPN. Remove the duplicate registrations so each SPN is "
+                         "unique."),
+    "ad_credential_identity": ("low", "Identifies the account this credential authenticates "
+                               "as and its effective privilege. A standard account is context "
+                               "for the assessment; a privileged or Domain Admin credential is "
+                               "a high-value foothold - protect it, scope its use, and rotate "
+                               "it after the engagement. Privilege is lifted from direct group "
+                               "membership only (nested/primary groups are not resolved)."),
+    "ad_dcsync_rights": ("critical", "These principals, outside the built-in admin tiers, "
+                         "are granted the directory-replication rights (DS-Replication-Get-"
+                         "Changes and -Get-Changes-All) on the domain. That is DCSync: they "
+                         "can pull every account's password hash, including krbtgt. Remove the "
+                         "grant unless the account is a known replication service."),
+    "ad_gmsa_readers": ("medium", "The managed password of these Group Managed Service "
+                        "Accounts can be retrieved by the listed principals. Anyone who "
+                        "controls a reader gains that service account's credentials and its "
+                        "privileges. Keep each gMSA's reader list to the minimum and review it."),
+    "ad_cs_present": ("low", "Active Directory Certificate Services is deployed. CAs and "
+                      "certificate templates are a high-value attack surface (ESC1-ESC8); "
+                      "review template enrollment rights and settings, restrict who can "
+                      "enroll, and require manager approval for templates that allow a "
+                      "requester-supplied subject."),
+    "ad_adcs_vulnerable": ("critical", "certipy confirmed abusable certificate template(s): "
+                           "a low-privileged user can obtain a certificate that authenticates "
+                           "as a privileged account (ESC escalation to domain compromise). "
+                           "Remediate the flagged templates: require manager approval, remove "
+                           "enrollee-supplied-subject, restrict enrollment rights, and remove "
+                           "dangerous EKUs; then revoke any mis-issued certificates."),
+    "ad_esc_suspected": ("high", "Certificate template(s) are configured in an ESC1/ESC2-prone "
+                         "way (requester-supplied subject and/or an authentication or "
+                         "any-purpose EKU, with no manager approval). Enrollment rights were "
+                         "not checked here - confirm with certipy; if low-privileged users can "
+                         "enroll, this is a domain-takeover path. Require manager approval and "
+                         "lock down the template."),
     "kerberoast": ("high", "These service accounts have SPNs, so any authenticated user "
                    "can request their service tickets and crack them offline "
                    "(Kerberoasting). Use long (25+ char) managed/group-managed service "
@@ -431,8 +551,9 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                           "or require authentication."),
     "enum4linux": ("medium", "Restrict anonymous/null SMB sessions; limit share and "
                    "user enumeration to authenticated clients."),
-    "dns_recon": ("low", "Hide the BIND version (version.bind) and restrict zone "
-                  "transfers to authorised secondaries only."),
+    "dns_recon": ("low", "Hide the BIND version (version.bind), restrict zone "
+                  "transfers to authorised secondaries, and - if this resolver is "
+                  "reachable from untrusted networks - disable open recursion."),
     "sqlmap": ("critical", "Use parameterised queries; the endpoint is injectable."),
     "sslscan": ("medium", "Disable weak TLS protocols/ciphers; fix certificate issues."),
     "default_creds": ("critical", "Change the default/weak service account password "
@@ -469,11 +590,39 @@ def _check_findings(obs: dict):
         if c.get("verdict") == "confirmed":
             latest[c.get("check_id", "")] = c
     for cid, c in latest.items():
+        if cid == "nuclei" and c.get("hits"):
+            yield from _nuclei_findings(c["hits"])
+            continue
         sev, fix = _CHECK_META.get(cid, _CHECK_DEFAULT)
         sev = _rollup_severity(sev, c.get("detail"))
         title = f"Verified: {c.get('title', cid)}"
         yield (f"check.{cid}", "verified", sev, title, fix, cid,
                (c.get("output") or "")[:300])
+
+
+_NUCLEI_SEV = {"critical": "critical", "high": "high", "medium": "medium",
+               "low": "low", "info": "informational", "informational": "informational"}
+
+
+def _nuclei_findings(hits: list[dict]):
+    """One finding per nuclei template (not a single rolled-up blob), at the
+    template's own severity and naming where it matched - so a low cipher nit on
+    one port is not dragged to critical by an unrelated hit elsewhere."""
+    by_t: dict[str, tuple[str, str]] = {}
+    for h in hits:
+        if not isinstance(h, dict):
+            continue
+        t = h.get("template") or "nuclei"
+        sev = _NUCLEI_SEV.get((h.get("severity") or "").lower(), "informational")
+        matched = h.get("matched_at") or ""
+        cur = by_t.get(t)
+        if cur is None or SEVERITY_ORDER.get(sev, 9) < SEVERITY_ORDER.get(cur[0], 9):
+            by_t[t] = (sev, matched)
+    for t, (sev, matched) in by_t.items():
+        yield ("check.nuclei", "verified", sev, f"Verified (nuclei): {t}",
+               "Review and remediate what this template flagged; confirm it is "
+               "not a false positive.", t,
+               f"matched at {matched}" if matched else "")
 
 
 def _exploit_lead(obs: dict):
@@ -494,10 +643,21 @@ def _exploit_lead(obs: dict):
     detail = f"{len(titles)} public exploit(s): " + "; ".join(titles[:4])
     if len(titles) > 4:
         detail += f" (+{len(titles) - 4} more)"
+    # Severity from exploit type: a remote exploit is the real risk; a DoS-only or
+    # local-privilege lead should not read as High (engagement review FP 7-8).
+    etypes = latest.get("etypes") or []
+    if any(t == "remote" for t in etypes):
+        sev = "high"
+    elif etypes and all(t == "dos" for t in etypes):
+        sev = "low"
+    elif etypes and not any(t == "remote" for t in etypes):
+        sev = "medium"          # local / webapps / privesc - needs a foothold
+    else:
+        sev = "high"            # type unknown -> stay conservative
     # Confidence that *this host* runs the version is carried by the finding's
     # verification (rolled up from the observation), so the title states only the
     # certain fact: a public exploit exists for the version line.
-    yield ("exploit.available", "exploit", "high",
+    yield ("exploit.available", "exploit", sev,
            f"Public exploit available for {sig}",
            "Confirm the running version, then prioritise patching - a public "
            "exploit sharply lowers the effort to compromise.",
@@ -568,16 +728,39 @@ def build_findings(observations: list[dict]) -> list[Finding]:
             f.severity = severity
         f.affected.append(_affected_ref(obs, detail))
 
+    # A domain controller is identified by an open Kerberos KDC (port 88): the
+    # services a DC exposes (SMB/RDP/LDAP/MSSQL) are required by its role.
+    dc_assets = {o["asset"] for o in observations if o.get("state") == "open"
+                 and ((o.get("service") or "") == "kerberos-sec" or o.get("port") == 88)}
+    # (asset, exposed-rule) pairs where a confirmed check already proves the
+    # service, so the generic exposure finding is suppressed host-wide - SMB maps
+    # 139 and 445 to one rule, but the check sits on only one of the two ports.
+    exposed_confirmed: set[tuple[str, str]] = set()
+    for o in observations:
+        if o.get("state") != "open":
+            continue
+        r = _SERVICE_RULES.get((o.get("service") or "").lower())
+        if r and r[1] == "exposed" and _corroborating_signals(o):
+            exposed_confirmed.add((o["asset"], r[0]))
+
     for obs in observations:
         if obs.get("state") != "open":
             continue
         rule = _SERVICE_RULES.get((obs.get("service") or "").lower())
-        if rule:
+        if rule and not (rule[0] == "cleartext.http" and webrecon.is_winrm(obs)):
             rid, cat, sev, title, fix = rule
-            # One rule = one issue: group its services and hosts together.
-            _add(rid, cat, sev, title, fix, signature=rid, obs=obs)
+            # An `exposed.*` rule only says the port is open; a confirmed check on
+            # the same service proves more and implies exposure, so drop the
+            # generic finding to avoid stacking duplicates on one service.
+            if not (cat == "exposed" and (obs["asset"], rid) in exposed_confirmed):
+                # One rule = one issue: group its services and hosts together.
+                _add(rid, cat, sev, title, fix, signature=rid, obs=obs)
+        # A cve.version finding already says the product is old and lists its
+        # CVEs, so a Legacy/EOL note on the same observation is pure duplication -
+        # keep the EOL note only when the catalog yielded no CVE match.
+        cve_results = list(_cve_findings(obs))
         legacy = _legacy_hit(obs)
-        if legacy:
+        if legacy and not cve_results:
             key, floor = legacy
             product = obs.get("product") or key
             sig = f"{product} {obs.get('version')}"
@@ -591,7 +774,9 @@ def build_findings(observations: list[dict]) -> list[Finding]:
             _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail)
         for rid, cat, sev, title, fix, sig, detail in _check_findings(obs):
             _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail)
-        for rid, cat, sev, title, fix, sig, detail, refs in _cve_findings(obs):
+        for rid, cat, sev, title, fix, sig, detail in _content_discovery_findings(obs):
+            _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail)
+        for rid, cat, sev, title, fix, sig, detail, refs in cve_results:
             _add(rid, cat, sev, title, fix, signature=sig, obs=obs, detail=detail,
                  refs=refs)
         for rid, cat, sev, title, fix, sig, detail, refs in _exploit_lead(obs):
@@ -604,6 +789,13 @@ def build_findings(observations: list[dict]) -> list[Finding]:
         f.verification = _rollup_verification(f.affected, f.verified_count)
         if f.category == "cve":
             _correlate_cve(f, obs_by_key)
+        if f.category == "exposed":
+            dcs = sorted({a["asset"] for a in f.affected if a["asset"] in dc_assets})
+            if dcs:
+                f.notes.append(
+                    "Expected by role on domain controller(s): " + ", ".join(dcs)
+                    + ". A DC must run this service, so treat the exposure as a "
+                    "network-segmentation question, not a service to remove.")
     return sorted(groups.values(),
                   key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), f.title))
 

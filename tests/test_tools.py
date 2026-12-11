@@ -59,6 +59,19 @@ def test_content_discovery_confirms_on_sensitive(monkeypatch):
     assert "coupons_2013.md.bak" in r["output"]
 
 
+def test_content_discovery_ignores_protected_and_empty(monkeypatch):
+    out = "\n".join([
+        json.dumps({"type": "response", "url": "http://h/phpMyAdmin/phpinfo.php",
+                    "status": 200, "content_length": 0}),        # empty -> nothing
+        json.dumps({"type": "response", "url": "http://h/.git/config",
+                    "status": 403, "content_length": 300}),      # access-controlled
+    ])
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (out, "", 0))
+    monkeypatch.setattr(tools.ContentDiscoveryAdapter, "tool", "feroxbuster")
+    r = tools.ContentDiscoveryAdapter().run("h", 80, "http", 5)
+    assert r["verdict"] == "inconclusive"
+
+
 def test_sqlmap_confirms_on_vulnerable(monkeypatch):
     out = ("sqlmap identified the following injection point\n"
            "Parameter: q (GET)\n    Type: boolean-based blind")
@@ -91,6 +104,57 @@ def test_new_adapters_apply_to_their_services(monkeypatch):
     assert "dns_recon" in {a.id for a in tools.select_adapters("domain", 53, False)}
     # enum4linux/dns are safe (not active) and must not apply to a web port
     assert "enum4linux" not in {a.id for a in tools.select_adapters("http", 80, True)}
+
+
+def test_sslscan_supersedes_native_tls(monkeypatch):
+    monkeypatch.setattr(tools._Base, "available", lambda self: True)
+    ids = {a.id for a in tools.select_adapters("https", 443, confirm=False)}
+    assert "sslscan" in ids and "tls_native" not in ids
+    # sslscan absent -> native fallback runs
+    monkeypatch.setattr(tools._Base, "available",
+                        lambda self: self.id != "sslscan")
+    ids = {a.id for a in tools.select_adapters("https", 443, confirm=False)}
+    assert "tls_native" in ids and "sslscan" not in ids
+
+
+def test_winrm_ports_skip_webapp_adapters(monkeypatch):
+    monkeypatch.setattr(tools._Base, "available", lambda self: True)
+    for port in (5985, 5986, 47001):
+        svc = "https" if port == 5986 else "http"
+        ids = {a.id for a in tools.select_adapters(svc, port, confirm=True)}
+        assert ids.isdisjoint({"content_discovery", "sqlmap", "screenshot"})
+        assert "nuclei" in ids  # real signal still runs
+    # a genuine web port still gets the web-app adapters
+    ids = {a.id for a in tools.select_adapters("http", 80, confirm=True)}
+    assert "content_discovery" in ids and "sqlmap" in ids
+
+
+def test_screenshots_disabled_by_env(monkeypatch):
+    monkeypatch.setenv("ICEPICK_NO_SCREENSHOTS", "1")
+    assert tools.ScreenshotAdapter().available() is False
+
+
+def test_dns_recon_confirms_on_recursion(monkeypatch):
+    """Actually resolving the external name -> confirmed open recursion."""
+    resolved = (";; ->>HEADER<<- opcode: QUERY, status: NOERROR\n"
+                ";; flags: qr rd ra; QUERY: 1, ANSWER: 1\n"
+                ";; ANSWER SECTION:\nexample.com. 300 IN A 93.184.216.34")
+    monkeypatch.setattr(tools, "_run",
+                        lambda argv, timeout, **kw: (resolved if "+recurse" in argv else "", "", 0))
+    res = tools.DnsReconAdapter().run("10.0.0.1", 53, "domain", 2.0)
+    assert res["verdict"] == "confirmed"
+    assert "open recursion confirmed" in res["output"]
+    # RA advertised but the query is REFUSED (hardened allow-list) -> not open.
+    refused = (";; ->>HEADER<<- opcode: QUERY, status: REFUSED\n"
+               ";; flags: qr rd ra; QUERY: 1, ANSWER: 0")
+    monkeypatch.setattr(tools, "_run",
+                        lambda argv, timeout, **kw: (refused if "+recurse" in argv else "", "", 0))
+    assert tools.DnsReconAdapter().run("10.0.0.1", 53, "domain", 2.0)["verdict"] \
+        == "inconclusive"
+    # No RA flag and no zone transfer -> inconclusive.
+    monkeypatch.setattr(tools, "_run", lambda argv, timeout, **kw: ("", "", 0))
+    assert tools.DnsReconAdapter().run("10.0.0.1", 53, "domain", 2.0)["verdict"] \
+        == "inconclusive"
 
 
 def test_enum4linux_parse(tmp_path):
@@ -408,6 +472,26 @@ def test_searchsploit_drops_substring_false_positives(monkeypatch):
     monkeypatch.setattr(tools, "_run", lambda *a, **k: (_json.dumps(results), "", 0))
     hits = tools.searchsploit("NTP", "v3")["hits"]
     assert [h["id"] for h in hits] == ["3"]      # only the real NTP row survives
+
+
+def test_version_relevant_drops_other_major():
+    assert not tools._version_relevant("Apache Tomcat mod_jk 1.2.20 - Overflow", "2")
+    assert tools._version_relevant("Apache 2.2.8 - mod_isapi Dangling Pointer", "2")
+    assert tools._version_relevant("Apache - generic exploit (no version)", "2")
+
+
+def test_searchsploit_drops_wrong_version_and_keeps_type(monkeypatch):
+    import json as _json
+    results = {"RESULTS_EXPLOIT": [
+        {"Title": "Apache Tomcat mod_jk 1.2.20 - Overflow", "EDB-ID": "1",
+         "Path": "a", "Type": "remote"},                       # wrong product/major
+        {"Title": "Apache 2.2.8 - mod_isapi", "EDB-ID": "2", "Path": "b",
+         "Type": "dos"},                                       # right major
+    ]}
+    monkeypatch.setattr(tools, "_run", lambda *a, **k: (_json.dumps(results), "", 0))
+    hits = tools.searchsploit("Apache httpd", "2.2.8")["hits"]
+    assert [h["id"] for h in hits] == ["2"]
+    assert hits[0]["type"] == "dos"
 
 
 def test_mysql_hashes_strips_star_prefix(monkeypatch):

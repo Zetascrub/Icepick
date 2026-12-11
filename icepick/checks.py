@@ -211,6 +211,12 @@ def decide(check: NseCheck, outputs: dict[str, str]) -> str:
         return "inconclusive"
     if check.markers and any(m.lower() in text for m in check.markers):
         return "confirmed"
+    # A script that threw (nmap writes this sentinel) is neither a clean negative
+    # nor a confirm; flag it "error" so a broken check is distinguishable from
+    # "ran, found nothing". Checked after markers so a multi-script check whose
+    # other script succeeded still confirms.
+    if "script execution failed" in text:
+        return "error"
     return "inconclusive"
 
 

@@ -268,3 +268,36 @@ def test_merge_views_concatenates_and_rebuilds_identity(monkeypatch):
     # identity rebuilt across both runs: NORTH + FQDN krbtgt collapse to one account
     krbtgt = [a for a in m["identity"]["accounts"] if a["username"] == "krbtgt"]
     assert len(krbtgt) == 1 and krbtgt[0]["domain"] == "north.sevenkingdoms.local"
+
+
+def test_env_int_falls_back_on_non_numeric(monkeypatch):
+    monkeypatch.setenv("ICEPICK_MAX_WORKERS", "auto")   # typo/garbage must not crash
+    assert engine._env_int("ICEPICK_MAX_WORKERS", 10) == 10
+    monkeypatch.setenv("ICEPICK_MAX_WORKERS", "3")
+    assert engine._env_int("ICEPICK_MAX_WORKERS", 10) == 3
+    monkeypatch.delenv("ICEPICK_MAX_WORKERS", raising=False)
+    assert engine._env_int("ICEPICK_MAX_WORKERS", 10) == 10
+
+
+def test_execute_check_job_preserves_structured_extras(tmp_path, stub_registry):
+    import threading
+    a = run_assessment(_cfg(tmp_path))
+    ws, store, _ = engine._load(a.output_dir, str(tmp_path))
+    o = store.select(None, None, open_only=True)[0]
+
+    class _Spec:
+        id, title, active = "nuclei", "nuclei scan", True
+
+        def run(self, asset, port, service, timeout, gentle=False):
+            return {"tool": "nuclei", "argv": ["nuclei"], "raw": "",
+                    "started_at": "t0", "ended_at": "t1", "exit_code": 0,
+                    "verdict": "confirmed", "output": "",
+                    "hits": [{"severity": "high", "template": "x", "matched_at": "u"}],
+                    "paths": [{"url": "http://h/certsrv", "status": 401}]}
+
+    _, (_key, result) = engine._execute_check_job(
+        ws, "003-x", "7.94", o, _Spec(), 5.0, False, threading.Event())
+    # #118 / #121: structured extras must survive to the stored check, else the
+    # nuclei split and content-discovery path surfacing silently never fire.
+    assert result["hits"][0]["template"] == "x"
+    assert result["paths"][0]["url"].endswith("/certsrv")

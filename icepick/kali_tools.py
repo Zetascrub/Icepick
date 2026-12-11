@@ -29,11 +29,15 @@ TOOLSET: dict[str, list[str]] = {
     "smbmap": ["smbmap"],
     "enum4linux-ng": ["enum4linux-ng", "enum4linux-ng.py"],
     "evil-winrm": ["evil-winrm"],
+    "certipy (ADCS)": ["certipy", "certipy-ad"],
 }
 
 _GETUSERSPNS = TOOLSET["kerberoast (GetUserSPNs)"]
+_CERTIPY = TOOLSET["certipy (ADCS)"]
 _TGS_RE = re.compile(r"^\$krb5tgs\$.*$", re.M)
 _TGS_USER_RE = re.compile(r"\$krb5tgs\$\d+\$\*([^$]+)\$")
+_TPL_NAME_RE = re.compile(r"Template Name\s*:\s*(.+?)\s*$")
+_ESC_RE = re.compile(r"\bESC\d+\b")
 
 
 def _which(names: list[str]) -> str | None:
@@ -83,3 +87,39 @@ def kerberoast(dc_ip: str, realm: str, cred: Credential, timeout: int = 120) -> 
         except OSError:
             return []
     return _TGS_RE.findall(text)
+
+
+def certipy_available() -> bool:
+    return _which(_CERTIPY) is not None
+
+
+def _parse_certipy(text: str) -> list[dict]:
+    """Pull (template, ESCn) pairs from `certipy find -vulnerable -stdout` output.
+    certipy prints a 'Template Name : X' line per template and lists its ESC issues
+    under a Vulnerabilities block; we attribute each ESCn token to the current
+    template. Best-effort text parse - needs live validation against a real CA."""
+    out, name = [], "?"
+    for line in text.splitlines():
+        m = _TPL_NAME_RE.search(line)
+        if m:
+            name = m.group(1)
+            continue
+        for esc in _ESC_RE.findall(line):
+            out.append({"template": name, "esc": esc, "detail": line.strip()})
+    return out
+
+
+def certipy_find(host: str, dns: str, cred: Credential, timeout: int = 180) -> list[dict]:
+    """Authoritative ADCS check via certipy find -vulnerable (read-only; never requests
+    a certificate). The password is supplied on stdin (certipy prompts when -p is
+    omitted), never on argv. Returns [{template, esc, detail}]."""
+    exe = _which(_CERTIPY)
+    if not exe:
+        return []
+    argv = [exe, "find", "-u", f"{cred.username}@{dns}", "-dc-ip", host,
+            "-vulnerable", "-stdout"]
+    try:
+        p = run_tool(argv, "", timeout=timeout, input_text=cred.secret + "\n")
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return _parse_certipy((p.stdout or "") + (p.stderr or ""))

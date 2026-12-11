@@ -55,6 +55,26 @@ def test_nuclei_severity_survives_consolidation_across_hosts():
     assert f.severity == "high" and len(f.affected) == 2
 
 
+def test_nuclei_splits_per_template_by_severity():
+    # Structured hits -> one finding per template at its own severity, so a low
+    # cipher nit is not dragged to critical by an unrelated hit (the GOAD blob).
+    obs = _obs("10.0.0.1", 80, "http", verification="confirmed")
+    obs["checks"] = [{"check_id": "nuclei", "title": "nuclei scan",
+                      "verdict": "confirmed", "output": "", "detail": ["low", "critical"],
+                      "hits": [
+                          {"severity": "low", "template": "weak-cipher-suites",
+                           "matched_at": "https://10.0.0.1:5986"},
+                          {"severity": "critical", "template": "CVE-2026-109618",
+                           "matched_at": "http://10.0.0.1:80/"},
+                          {"severity": "low", "template": "weak-cipher-suites",
+                           "matched_at": "https://10.0.0.1:5986"}]}]
+    fs = build_findings([obs])
+    by_sig = {f.signature: f for f in fs}
+    assert by_sig["weak-cipher-suites"].severity == "low"
+    assert by_sig["CVE-2026-109618"].severity == "critical"
+    assert "5986" in (by_sig["weak-cipher-suites"].affected[0].get("detail") or "")
+
+
 def test_rollup_ignores_non_severity_detail():
     # a check whose detail holds share names / paths keeps its base severity.
     obs = _obs("10.0.0.1", 445, "netbios-ssn", verification="confirmed")
@@ -115,11 +135,22 @@ def test_rservices_group_under_one_rule():
     assert len(fs[0].affected) == 3
 
 
-def test_legacy_version_floor_flags_old_software():
+def test_legacy_suppressed_when_cve_present(monkeypatch):
+    # A CVE finding already says the product is old and vulnerable, so the
+    # Legacy/EOL note on the same observation is redundant and dropped.
+    monkeypatch.setattr(findings, "_cve_findings", lambda o: iter([
+        ("cve.version", "cve", "critical", "vsftpd 2.3.4 - 1 vuln", "fix",
+         "vsftpd 2.3.4", "1 CVE", ["CVE-2011-2523"])]))
     fs = _by_rule(build_findings([_obs("10.0.0.1", 21, "ftp", "vsftpd", "2.3.4")]))
-    assert "cleartext.ftp" in fs           # service rule
-    assert "legacy.eol" in fs              # and legacy rule — distinct findings
-    assert "vsftpd" in fs["legacy.eol"].signature
+    assert "cve.version" in fs and "legacy.eol" not in fs
+
+
+def test_legacy_kept_when_no_cve(monkeypatch):
+    # No catalog match -> the EOL note is the only "this is old" signal, so keep it.
+    monkeypatch.setattr(findings, "_cve_findings", lambda o: iter([]))
+    fs = _by_rule(build_findings([_obs("10.0.0.1", 21, "ftp", "vsftpd", "2.3.4")]))
+    assert "cleartext.ftp" in fs
+    assert "legacy.eol" in fs and "vsftpd" in fs["legacy.eol"].signature
 
 
 def test_modern_version_not_flagged_legacy():
@@ -188,3 +219,43 @@ def test_cve_hint_notes_corroboration_vs_manual_verification(monkeypatch):
     assert "redis_unauth" in by_sig["redis 5.0"].notes[0]        # corroborator named
     assert "Corroborated" in by_sig["redis 5.0"].notes[0]
     assert "manual verification" in by_sig["redis 4.0"].notes[0].lower()
+
+
+def test_content_discovery_surfaces_adcs_and_known_paths():
+    # feroxbuster hits never reach obs["web"]["paths"], and an inconclusive
+    # content_discovery check is not surfaced - so without routing them, a
+    # discovered /certsrv (ADCS) or /manager/html would be lost entirely.
+    obs = _obs("10.0.0.1", 80, "http")
+    obs["checks"] = [{"check_id": "content_discovery", "verdict": "confirmed",
+                      "paths": [{"url": "http://10.0.0.1/iisstart.png", "status": 200},
+                                {"url": "http://10.0.0.1/certenroll", "status": 301},
+                                {"url": "http://10.0.0.1/certsrv", "status": 401},
+                                {"url": "http://10.0.0.1/manager/html", "status": 200}]}]
+    fs = _by_rule(build_findings([obs]))
+    assert fs["web.exposure.adcs"].severity == "medium"       # certsrv/certenroll
+    assert "web.exposure.adminapp" in fs                       # /manager/html 200
+    # a plain 200 static asset with no rule does not become a finding
+    assert "web.exposure.path" not in fs
+
+
+def test_exposed_suppressed_when_confirmed_check_present():
+    # exposed.smb only says "445 open"; a confirmed SMB enum proves more and
+    # implies exposure, so the generic exposure finding is dropped (no stacking).
+    obs = _obs("10.0.0.1", 445, "microsoft-ds", verification="confirmed")
+    obs["checks"] = [{"check_id": "enum4linux", "title": "SMB enum",
+                      "verdict": "confirmed", "output": "users: ..."}]
+    fs = _by_rule(build_findings([obs]))
+    assert "exposed.smb" not in fs
+    assert "check.enum4linux" in fs
+    # with no confirmed check, the exposure finding stands
+    bare = _obs("10.0.0.2", 445, "microsoft-ds")
+    assert "exposed.smb" in _by_rule(build_findings([bare]))
+
+
+def test_exposed_on_dc_gets_role_note():
+    # port 88 (Kerberos KDC) marks the host a DC; its exposed services are
+    # required by role, so the finding is annotated rather than read as a flaw.
+    smb = _obs("10.0.0.1", 445, "microsoft-ds")
+    kdc = _obs("10.0.0.1", 88, "kerberos-sec")
+    f = _by_rule(build_findings([smb, kdc]))["exposed.smb"]
+    assert any("domain controller" in n for n in f.notes)

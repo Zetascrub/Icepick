@@ -214,6 +214,10 @@ def _normalize_version(v: str | None) -> str | None:
     """
     if not v:
         return None
+    # "3.X - 4.X" is a major-only range (nmap couldn't pin the version), not a
+    # version. Taking the low end ("3") matches every CVE ever filed -> unknown.
+    if re.search(r"\d+\.[xX](?:\D|$)", v):
+        return None
     m = re.match(r"\d+(?:\.\d+)*(?:[a-z]\d*)?", v.strip())
     return m.group(0) if m else None
 
@@ -222,8 +226,15 @@ def products_from_obs(obs: dict) -> list[tuple[str, str]]:
     """At most one (catalog-product, normalised version) per product, preferring
     the CPE (most reliable), then the banner, then nmap's free-text product."""
     chosen: dict[str, str] = {}
+    text_low = (obs.get("product") or "").lower()
+    # Apache Tomcat's HTTP connector reports as "...Coyote JSP engine" with the
+    # connector version (e.g. 1.1), which is not a Tomcat release and must never
+    # be matched as Apache httpd or as a Tomcat version.
+    coyote = "coyote" in text_low
 
     def _add(product: str, version: str | None) -> None:
+        if coyote and product in ("apache", "tomcat"):
+            return
         nv = _normalize_version(version)
         if product and nv and product not in chosen:  # first writer wins
             chosen[product] = nv
@@ -233,9 +244,12 @@ def products_from_obs(obs: dict) -> list[tuple[str, str]]:
         _add(p, v)
     for p, v in _detect_from_banner(obs.get("banner") or ""):
         _add(p, v)
-    prod = (obs.get("product") or "").split()[:1]
-    if prod:
-        _add(normalize_cpe_product("", prod[0]), version)
+    # nmap free-text product: map multi-word names ("Apache Tomcat") rather than
+    # taking the first token, which would turn "Apache Tomcat" into Apache httpd.
+    if "tomcat" in text_low:
+        _add("tomcat", version)
+    elif text_low.split():
+        _add(normalize_cpe_product("", text_low.split()[0]), version)
     return list(chosen.items())
 
 

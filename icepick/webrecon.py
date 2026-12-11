@@ -114,7 +114,21 @@ _TECH_SIGNATURES = [
 ]
 
 
+# WinRM / WS-Management (Microsoft HTTPAPI) speak HTTP but are SOAP management
+# endpoints, not browsable web apps - treating them as web yields a bogus
+# "cleartext HTTP" finding and wasted web scanning. TLS on 5986 is still covered
+# by the sslscan/tls_native adapters, which select independently of this.
+WINRM_PORTS = {5985, 5986, 47001}
+
+
+def is_winrm(obs: dict) -> bool:
+    return (obs.get("port") in WINRM_PORTS
+            or "httpapi" in (obs.get("product") or "").lower())
+
+
 def is_web_service(service: str, port: int) -> bool:
+    if port in WINRM_PORTS:
+        return False
     return (service or "").lower() in WEB_SERVICE_NAMES or port in COMMON_WEB_PORTS
 
 
@@ -219,6 +233,14 @@ def sniff_http(asset: str, port: int, timeout: float = 5.0) -> str | None:
     return None
 
 
+def has_injectable_surface(web: dict) -> bool:
+    """True when a web-recon result shows something sqlmap could test: an HTML
+    form on the landing page, or a discovered path with a query string. Lets the
+    engine skip sqlmap against static sites with no injectable surface."""
+    return bool(web.get("forms")) or any(
+        "?" in (p.get("path") or "") for p in web.get("paths") or [])
+
+
 def recon_service(asset: str, port: int, service: str, timeout: float = 5.0,
                   paths: list[str] | None = None) -> dict:
     """Probe one web service. Returns a web-data dict (may mark unreachable)."""
@@ -266,4 +288,7 @@ def recon_service(asset: str, port: int, service: str, timeout: float = 5.0,
         "path_baseline": {"status": base_status, "length": base_len},
         "paths": found_paths,
         "directory_listing": dir_listing,
+        # Does the landing page carry an HTML form? sqlmap has nothing to inject
+        # without a form or query parameter, so this gates it off static sites.
+        "forms": bool(re.search(rb"<form", body, re.I)),
     }

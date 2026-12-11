@@ -2,7 +2,8 @@
 
 Turns the Active Directory evidence IcePick already collects into a consolidated
 identity model: the domain/forest/DC facts and the discovered accounts, with
-safe, userAccountControl-derived flags (disabled, AS-REP-roastable).
+safe, userAccountControl-derived flags (disabled, AS-REP-roastable, unconstrained/
+constrained delegation, passwd-not-required).
 
 Two halves:
   * ``extract_from_ldap`` runs at *check* time, inside ``checks.run_check``, over
@@ -23,7 +24,10 @@ from dataclasses import dataclass, field
 
 # userAccountControl bits we can derive safely from directory data (MS-ADTS).
 _UAC_DISABLE = 0x0002          # ACCOUNTDISABLE
+_UAC_PASSWD_NOTREQD = 0x0020   # PASSWD_NOTREQD (account may have a blank password)
 _UAC_DONT_REQ_PREAUTH = 0x400000  # AS-REP roastable (no Kerberos pre-auth)
+_UAC_TRUSTED_FOR_DELEGATION = 0x80000     # unconstrained delegation
+_UAC_TRUSTED_TO_AUTH = 0x1000000          # constrained delegation w/ protocol transition
 
 # domainFunctionality / forestFunctionality integer -> Windows level.
 _FUNC_LEVEL = {
@@ -76,6 +80,12 @@ def _uac_flags(uac: int) -> list[str]:
         out.append("disabled")
     if uac & _UAC_DONT_REQ_PREAUTH:
         out.append("asrep_roastable")
+    if uac & _UAC_TRUSTED_FOR_DELEGATION:
+        out.append("unconstrained_delegation")
+    if uac & _UAC_TRUSTED_TO_AUTH:
+        out.append("constrained_delegation")
+    if uac & _UAC_PASSWD_NOTREQD:
+        out.append("passwd_notreqd")
     return out
 
 

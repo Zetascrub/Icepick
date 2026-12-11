@@ -169,3 +169,12 @@ def test_build_identity_collapses_domain_spellings():
     north_krbtgt = next(a for a in krbtgt
                         if a["domain"] == "north.sevenkingdoms.local")
     assert "disabled" in north_krbtgt["flags"]           # flag kept through the merge
+
+
+def test_uac_flags_delegation_and_risky():
+    from icepick.identity import _uac_flags
+    assert "unconstrained_delegation" in _uac_flags(0x80000)
+    assert "constrained_delegation" in _uac_flags(0x1000000)
+    assert _uac_flags(0x0020) == ["passwd_notreqd"]
+    assert _uac_flags(0x0002) == ["disabled"]
+    assert _uac_flags(0x10200) == []    # normal account, password-never-expires: not flagged

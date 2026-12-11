@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -43,7 +44,15 @@ REGISTRY: dict[str, type] = {"enumerate_services": NmapServiceEnum}
 # Per-service checks and web probes are subprocess/network I/O bound, so they run
 # on a bounded thread pool; results are still collected in submission order, so
 # output stays deterministic.
-_MAX_WORKERS = 10
+# ICEPICK_MAX_WORKERS caps parallel tool processes - lower it on memory-tight hosts.
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name) or default))
+    except (TypeError, ValueError):     # a non-numeric value must not crash the CLI
+        return default
+
+
+_MAX_WORKERS = _env_int("ICEPICK_MAX_WORKERS", 10)
 
 
 class EngineError(RuntimeError):
@@ -350,8 +359,9 @@ def run_web_recon(ref: str, runs_dir: str = "runs", targets: list[str] | None = 
     # sniffed and kept only if it answers HTTP, so a web app on a non-standard
     # port (Transmission :9091, Webmin :10000) is caught, not silently dropped.
     candidates = [o for o in store.select(targets, ports, open_only=True)
-                  if webrecon.is_web_service(o["service"], o["port"])
-                  or _http_candidate(o)]
+                  if o["port"] not in webrecon.WINRM_PORTS
+                  and (webrecon.is_web_service(o["service"], o["port"])
+                       or _http_candidate(o))]
     if not candidates:
         raise EngineError("No web services (http/https/ajp13) found in this assessment")
 
@@ -416,7 +426,8 @@ def _execute_check_job(ws: Workspace, run_id: str, nmap_ver: str, o: dict, spec,
     # An adapter may return binary evidence (e.g. a screenshot PNG) as bytes.
     raw = (raw_obj if isinstance(raw_obj, (bytes, bytearray))
            else raw_obj.encode("utf-8", "replace"))
-    rel, sha = ws.write_evidence(module, f"{spec.id}-{o['port']}-{run_id}.{ext}", raw)
+    rel, sha = ws.write_evidence(
+        module, f"{spec.id}-{_slug(o['asset'])}-{o['port']}-{run_id}.{ext}", raw)
     tool = r.get("tool", "nmap")
     ex = Execution(
         id=f"{module}-{spec.id}-{o['port']}-{run_id}", module=module,
@@ -429,8 +440,13 @@ def _execute_check_job(ws: Workspace, run_id: str, nmap_ver: str, o: dict, spec,
         "check_id": spec.id, "title": spec.title, "active": spec.active,
         "tool": tool, "detail": r.get("detail", r.get("scripts", [])),
         "verdict": r["verdict"], "output": r["output"], "execution_id": ex.id}
-    if r.get("identity"):                       # compact AD identity facts (v0.7)
-        result["identity"] = r["identity"]
+    # Structured extras some adapters attach beyond the text output: AD identity
+    # facts (v0.7), nuclei per-template hits (#118), content-discovery paths
+    # (#121). Without this they are dropped on the way to the store and the
+    # findings that consume them silently never fire.
+    for k in ("identity", "hits", "paths"):
+        if r.get(k):
+            result[k] = r[k]
     return ex, (o["key"], result)
 
 
@@ -456,7 +472,14 @@ def run_checks(ref: str, runs_dir: str = "runs", confirm: bool = False,
     for o in sel:
         if nse_ok:
             jobs += [(o, c) for c in checks.select_checks(o["service"], o["port"], confirm)]
-        jobs += [(o, a) for a in tools.select_adapters(o["service"], o["port"], confirm)]
+        adapters = tools.select_adapters(o["service"], o["port"], confirm)
+        # sqlmap can't inject without a form or query parameter; if web recon
+        # reached the service and saw neither, skip it (static sites, e.g. a
+        # default IIS page) instead of spawning a no-op crawl.
+        web = o.get("web")
+        if web and web.get("reachable") and not webrecon.has_injectable_surface(web):
+            adapters = [a for a in adapters if a.id != "sqlmap"]
+        jobs += [(o, a) for a in adapters]
         missing.update(tools.missing_adapters(o["service"], o["port"], confirm))
     if not jobs:
         extra = "" if confirm else " (pass --confirm to enable active checks)"
@@ -558,7 +581,8 @@ def run_followup(ref: str, runs_dir: str = "runs", gentle: bool = False,
         r = cd.run(o["asset"], o["port"], o["service"], 120, gentle, base_url=base)
         raw = (r.get("raw") or "").encode("utf-8", "replace")
         rel, sha = ws.write_evidence(
-            r.get("module", "tool_check"), f"followup-{o['port']}-{i}-{run_id}.txt", raw)
+            r.get("module", "tool_check"),
+            f"followup-{_slug(o['asset'])}-{o['port']}-{i}-{run_id}.txt", raw)
         ex = Execution(
             id=f"followup-content_discovery-{o['port']}-{i}-{run_id}",
             module=r.get("module", "tool_check"), tool=r.get("tool", "feroxbuster"),
@@ -603,6 +627,10 @@ def run_research(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
     by_pv: dict[tuple[str, str], list[dict]] = {}
     for o in store.select(None, None, open_only=True):
         prod, ver = o.get("product"), o.get("version")
+        # Skip protocol-version services (e.g. NTP "v3"): the number is the
+        # protocol, not a product release, so exploit lookup only yields noise.
+        if (o.get("service") or "").lower() == "ntp":
+            continue
         if prod and ver:
             by_pv.setdefault((prod, ver), []).append(o)
     if not by_pv:
@@ -619,6 +647,7 @@ def run_research(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
         r = tools.searchsploit(prod, ver)
         titles = [h["title"] for h in r["hits"]]
         refs = [f"EDB-{h['id']}" for h in r["hits"] if h.get("id")]
+        etypes = sorted({h.get("type") for h in r["hits"] if h.get("type")})
         rel, sha = ws.write_evidence(
             "exploit_research", f"searchsploit-{_slug(prod + '-' + ver)}-{run_id}.json",
             (r["raw"] or "").encode("utf-8", "replace"))
@@ -639,6 +668,7 @@ def run_research(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
                 "check_id": "exploit_research",
                 "title": f"Public exploit for {prod} {ver}", "active": False,
                 "tool": "searchsploit", "detail": titles[:20], "refs": refs[:20],
+                "etypes": etypes,
                 "verdict": "inconclusive", "output": "\n".join(titles[:20]),
                 "execution_id": ex.id}))
 
@@ -1027,6 +1057,127 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
                         "detail": [f"{s['username']} ({s['attribute']})" for s in secrets],
                         "output": f"{len(secrets)} credential value(s) in AD attribute(s) "
                                   f"saved to {loot_rel}", "execution_id": ex.id}))
+                # Who are we? classify the authenticating account and its privilege.
+                who = ad_enum.whoami(host, cred)
+                if who:
+                    label = {"domain_admin": "DOMAIN ADMIN", "privileged": "privileged account",
+                             "standard": "standard account"}[who["privilege"]]
+                    detail = [f"type: {who['type']}", f"privilege: {who['privilege']}"]
+                    if who["groups"]:
+                        detail.append("groups: " + ", ".join(who["groups"][:15]))
+                    if who["flags"]:
+                        detail.append("flags: " + ", ".join(who["flags"]))
+                    token = {"domain_admin": "critical", "privileged": "high"}.get(who["privilege"])
+                    if token:                           # lift severity above the low base
+                        detail.append(token)
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": "ad_credential_identity", "active": False,
+                          "verdict": "confirmed"})
+                    results.append((o["key"], {
+                        "check_id": "ad_credential_identity", "active": False,
+                        "title": f"Authenticated as {who['domain']}\\{who['username']} - {label}",
+                        "tool": "ldapsearch", "verdict": "confirmed", "detail": detail,
+                        "output": f"{who['type']}, {who['privilege']}"
+                                  + ("; groups: " + ", ".join(who["groups"][:8])
+                                     if who["groups"] else ""),
+                        "execution_id": ex.id}))
+                # AD attack-surface: delegation + risky account settings (read-only).
+                asf = ad_enum.attack_surface(host, cred)
+                if asf:
+                    _deleg = {"unconstrained_delegation", "constrained_delegation", "rbcd"}
+                    _risky = {"passwd_notreqd", "admincount", "sid_history",
+                              "shadow_credentials"}
+                    attached = False
+                    for cid, wanted, label in (
+                        ("ad_delegation", _deleg, "AD delegation exposure"),
+                        ("ad_kerberoastable", {"kerberoastable"},
+                         "Kerberoastable account(s) (SPN on a user)"),
+                        ("ad_risky_accounts", _risky, "Risky AD account settings")):
+                        hit = [a for a in asf["accounts"] if wanted & set(a["flags"])]
+                        if not hit:
+                            continue
+                        detail = [f"{a['username']} "
+                                  f"({', '.join(sorted(wanted & set(a['flags'])))})"
+                                  for a in hit]
+                        emit({"type": "check", "asset": host, "port": o["port"],
+                              "check": cid, "active": False, "verdict": "confirmed"})
+                        res = {"check_id": cid, "active": False,
+                               "title": f"{label}: {len(hit)} account(s)",
+                               "tool": "ldapsearch", "verdict": "confirmed",
+                               "detail": detail, "output": "; ".join(detail[:20]),
+                               "execution_id": ex.id}
+                        if not attached:            # merge the flags into identity once
+                            res["identity"] = asf
+                            attached = True
+                        results.append((o["key"], res))
+                # Domain-wide AD hygiene (machine-account quota, krbtgt age, dup SPNs).
+                for dc in ad_enum.domain_checks(host, cred):
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": dc["check_id"], "active": False, "verdict": "confirmed"})
+                    results.append((o["key"], {**dc, "active": False, "tool": "ldapsearch",
+                                               "verdict": "confirmed", "execution_id": ex.id}))
+                # DCSync: non-default principals granted the replication rights.
+                dcs = ad_enum.dcsync_rights(host, cred)
+                if dcs:
+                    names = [d["name"] for d in dcs]
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": "ad_dcsync_rights", "active": False, "verdict": "confirmed"})
+                    results.append((o["key"], {
+                        "check_id": "ad_dcsync_rights", "active": False,
+                        "title": f"Non-default principals with DCSync rights: {len(dcs)}",
+                        "tool": "ldapsearch", "verdict": "confirmed",
+                        "detail": [f"{d['name']} ({d['sid']})" for d in dcs],
+                        "output": ", ".join(names), "execution_id": ex.id}))
+                # gMSAs and who can read their managed passwords.
+                gmsa = ad_enum.gmsa_readers(host, cred)
+                if gmsa:
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": "ad_gmsa_readers", "active": False, "verdict": "confirmed"})
+                    results.append((o["key"], {
+                        "check_id": "ad_gmsa_readers", "active": False,
+                        "title": f"Group Managed Service Account(s): {len(gmsa)}",
+                        "tool": "ldapsearch", "verdict": "confirmed",
+                        "detail": [f"{g['gmsa']} <- {', '.join(g['readers']) or '(none readable)'}"
+                                   for g in gmsa],
+                        "output": "; ".join(f"{g['gmsa']}: {', '.join(g['readers'][:5])}"
+                                            for g in gmsa[:10]), "execution_id": ex.id}))
+                # AD Certificate Services: native inventory, certipy for accurate ESC.
+                adcs = ad_enum.adcs_enum(host, cred)
+                if adcs:
+                    emit({"type": "check", "asset": host, "port": o["port"],
+                          "check": "ad_cs_present", "active": False, "verdict": "confirmed"})
+                    results.append((o["key"], {
+                        "check_id": "ad_cs_present", "active": False,
+                        "title": f"AD Certificate Services present: {len(adcs['cas'])} CA(s), "
+                                 f"{len(adcs['templates'])} template(s)",
+                        "tool": "ldapsearch", "verdict": "confirmed",
+                        "detail": adcs["cas"] + adcs["templates"][:60],
+                        "output": "CAs: " + (", ".join(adcs["cas"]) or "(none named)"),
+                        "execution_id": ex.id}))
+                    vulns = (kali_tools.certipy_find(host, adcs["dns"], cred)
+                             if kali_tools.certipy_available() else [])
+                    if vulns:
+                        detail = [f"{v['template']} ({v['esc']})" for v in vulns]
+                        emit({"type": "check", "asset": host, "port": o["port"],
+                              "check": "ad_adcs_vulnerable", "active": False,
+                              "verdict": "confirmed"})
+                        results.append((o["key"], {
+                            "check_id": "ad_adcs_vulnerable", "active": False,
+                            "title": f"Vulnerable certificate template(s): {len(vulns)} "
+                                     "(certipy)",
+                            "tool": "certipy", "verdict": "confirmed", "detail": detail,
+                            "output": "; ".join(detail[:20]), "execution_id": ex.id}))
+                    elif adcs["suspected"]:
+                        detail = [f"{s['template']} ({s['esc']})" for s in adcs["suspected"]]
+                        emit({"type": "check", "asset": host, "port": o["port"],
+                              "check": "ad_esc_suspected", "active": False,
+                              "verdict": "confirmed"})
+                        results.append((o["key"], {
+                            "check_id": "ad_esc_suspected", "active": False,
+                            "title": "Certificate template(s) with ESC-prone configuration: "
+                                     f"{len(adcs['suspected'])}",
+                            "tool": "ldapsearch", "verdict": "confirmed", "detail": detail,
+                            "output": "; ".join(detail[:20]), "execution_id": ex.id}))
             break                                      # first working cred wins per host
 
     if not results:
@@ -1101,8 +1252,12 @@ def run_smb_authed_enum(ref: str, runs_dir: str = "runs",
                           else ("readable: " + ", ".join(readable)),
                 "execution_id": ex.id}))
             break                                      # first working cred per host
+    # An operator-supplied account authenticating to domain-joined hosts is
+    # expected, not "reuse". Only discovered/local secrets valid on several
+    # hosts are a reuse finding.
+    supplied = {c.principal for c in creds if not c.source.startswith("discovered:")}
     for principal, hosts in reuse.items():
-        if len(hosts) < 2:
+        if len(hosts) < 2 or principal in supplied:
             continue
         for h in hosts:
             results.append((smb_obs[h]["key"], {
