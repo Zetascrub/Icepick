@@ -1,0 +1,4537 @@
+{
+  "tool": "IcePick",
+  "version": "0.9.0",
+  "codename": "Daylight",
+  "assessment_id": "20261211-074445-engagement-a6f2",
+  "name": "engagement",
+  "status": "completed",
+  "started_at": null,
+  "ended_at": null,
+  "scope": {
+    "targets": [
+      "192.168.56.104",
+      "192.168.56.10",
+      "192.168.56.11",
+      "192.168.56.22"
+    ],
+    "profile": "thorough",
+    "ports": "all"
+  },
+  "counts": {
+    "total": 87,
+    "hosts": 4,
+    "services": 115,
+    "accounts": 66,
+    "critical": 16,
+    "high": 21,
+    "medium": 30,
+    "low": 20
+  },
+  "findings": [
+    {
+      "title": "Apache httpd 1.1 < 2.4.69 - 38 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "not_verified",
+      "remediation": "Upgrade Apache httpd to 2.4.69 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2009-3555",
+        "CVE-2021-39275",
+        "CVE-2021-44790",
+        "CVE-2022-22720",
+        "CVE-2022-31813",
+        "CVE-2026-28780",
+        "CVE-2022-22721",
+        "CVE-2022-28615",
+        "CVE-2021-40438",
+        "CVE-2026-93546",
+        "CVE-2025-58098",
+        "CVE-2017-9798",
+        "CVE-2018-1303",
+        "CVE-2021-34798",
+        "CVE-2022-22719",
+        "CVE-2022-29404",
+        "CVE-2022-30556",
+        "CVE-2006-20001",
+        "CVE-2023-31122",
+        "CVE-2024-40898",
+        "CVE-2026-34059",
+        "CVE-2026-29169",
+        "CVE-2025-49812",
+        "CVE-2023-38709",
+        "CVE-2004-2343",
+        "CVE-2010-0010",
+        "CVE-2026-29170",
+        "CVE-2018-1301",
+        "CVE-2018-1302",
+        "CVE-2022-28330",
+        "CVE-2022-28614",
+        "CVE-2022-37436",
+        "CVE-2026-33857",
+        "CVE-2026-34032",
+        "CVE-2007-6750",
+        "CVE-2015-0228",
+        "CVE-2026-33006",
+        "CVE-2016-8612"
+      ],
+      "notes": [
+        "Needs manual verification - version-based hint only; no independent signal corroborates this CVE on the host."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "38 CVEs; worst CVE-2009-3555 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Apache httpd 2.2.8 < 2.4.69 - 74 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade Apache httpd to 2.4.69 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2010-0425",
+        "CVE-2009-3555",
+        "CVE-2021-39275",
+        "CVE-2021-44790",
+        "CVE-2022-22720",
+        "CVE-2022-31813",
+        "CVE-2026-28780",
+        "CVE-2022-22721",
+        "CVE-2022-28615",
+        "CVE-2021-40438",
+        "CVE-2026-93546",
+        "CVE-2025-58098",
+        "CVE-2016-5387",
+        "CVE-2011-3192",
+        "CVE-2009-1955",
+        "CVE-2009-2699",
+        "CVE-2016-8743",
+        "CVE-2017-9798",
+        "CVE-2018-1303",
+        "CVE-2021-34798",
+        "CVE-2022-22719",
+        "CVE-2022-29404",
+        "CVE-2022-30556",
+        "CVE-2006-20001",
+        "CVE-2023-31122",
+        "CVE-2024-40898",
+        "CVE-2026-34059",
+        "CVE-2026-29169",
+        "CVE-2025-49812",
+        "CVE-2023-38709",
+        "CVE-2009-1890",
+        "CVE-2012-0883",
+        "CVE-2014-0226",
+        "CVE-2026-29170",
+        "CVE-2018-1301",
+        "CVE-2018-1302",
+        "CVE-2022-28330",
+        "CVE-2022-28614",
+        "CVE-2022-37436",
+        "CVE-2026-33857",
+        "CVE-2026-34032",
+        "CVE-2013-1862",
+        "CVE-2008-2364",
+        "CVE-2009-3095",
+        "CVE-2010-0408",
+        "CVE-2010-1452",
+        "CVE-2010-1623",
+        "CVE-2011-3368",
+        "CVE-2007-6750",
+        "CVE-2013-6438",
+        "CVE-2014-0098",
+        "CVE-2014-0231",
+        "CVE-2015-0228",
+        "CVE-2015-3183",
+        "CVE-2026-33006",
+        "CVE-2012-0031",
+        "CVE-2011-3607",
+        "CVE-2007-6420",
+        "CVE-2008-0455",
+        "CVE-2009-0023",
+        "CVE-2010-0434",
+        "CVE-2011-0419",
+        "CVE-2011-3639",
+        "CVE-2011-4317",
+        "CVE-2012-0053",
+        "CVE-2012-3499",
+        "CVE-2012-4558",
+        "CVE-2013-1896",
+        "CVE-2014-0118",
+        "CVE-2016-8612",
+        "CVE-2008-0456",
+        "CVE-2009-3094",
+        "CVE-2012-2687",
+        "CVE-2011-4415"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): content_discovery, nuclei. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "74 CVEs; worst CVE-2010-0425 (CVSS 10.0)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "BIND 9.4.2 < 9.11.31 - 24 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "not_verified",
+      "remediation": "Upgrade BIND to 9.11.31 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2008-0122",
+        "CVE-2016-1286",
+        "CVE-2021-25216",
+        "CVE-2008-4163",
+        "CVE-2012-3817",
+        "CVE-2014-8500",
+        "CVE-2015-5722",
+        "CVE-2010-0382",
+        "CVE-2009-0265",
+        "CVE-2015-5477",
+        "CVE-2016-2776",
+        "CVE-2016-2848",
+        "CVE-2016-8864",
+        "CVE-2016-9131",
+        "CVE-2015-5986",
+        "CVE-2016-1285",
+        "CVE-2016-6170",
+        "CVE-2016-2775",
+        "CVE-2011-4313",
+        "CVE-2009-0696",
+        "CVE-2010-0097",
+        "CVE-2010-3762",
+        "CVE-2010-0290",
+        "CVE-2009-4022"
+      ],
+      "notes": [
+        "Needs manual verification - version-based hint only; no independent signal corroborates this CVE on the host."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 53,
+          "proto": "tcp",
+          "service": "domain",
+          "product": "ISC BIND",
+          "version": "9.4.2",
+          "verification": "not_verified",
+          "output": "24 CVEs; worst CVE-2008-0122 (CVSS 10.0)"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 53,
+          "proto": "udp",
+          "service": "domain",
+          "product": "ISC BIND",
+          "version": "9.4.2",
+          "verification": "not_verified",
+          "output": "24 CVEs; worst CVE-2008-0122 (CVSS 10.0)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "OpenSSH 4.7p1 < 10.6 - 62 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade OpenSSH to 10.6 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2010-4478",
+        "CVE-2016-1908",
+        "CVE-2023-38408",
+        "CVE-2015-5600",
+        "CVE-2026-123158",
+        "CVE-2015-8325",
+        "CVE-2016-10012",
+        "CVE-2026-60002",
+        "CVE-2010-5107",
+        "CVE-2016-6515",
+        "CVE-2016-10708",
+        "CVE-2026-35385",
+        "CVE-2020-15778",
+        "CVE-2014-1692",
+        "CVE-2016-10009",
+        "CVE-2015-6564",
+        "CVE-2016-10010",
+        "CVE-2019-6109",
+        "CVE-2019-6110",
+        "CVE-2012-0814",
+        "CVE-2014-2653",
+        "CVE-2023-51385",
+        "CVE-2026-60001",
+        "CVE-2026-106585",
+        "CVE-2015-6563",
+        "CVE-2016-3115",
+        "CVE-2016-10011",
+        "CVE-2016-6210",
+        "CVE-2019-6111",
+        "CVE-2023-48795",
+        "CVE-2026-59999",
+        "CVE-2011-4327",
+        "CVE-2017-15906",
+        "CVE-2018-15473",
+        "CVE-2018-20685",
+        "CVE-2016-20012",
+        "CVE-2026-59998",
+        "CVE-2026-73282",
+        "CVE-2015-5352",
+        "CVE-2014-2532",
+        "CVE-2026-35414",
+        "CVE-2026-59995",
+        "CVE-2026-59996",
+        "CVE-2026-59997",
+        "CVE-2026-106552",
+        "CVE-2010-4755",
+        "CVE-2008-5161",
+        "CVE-2021-36368",
+        "CVE-2026-60000",
+        "CVE-2026-106582",
+        "CVE-2026-106587",
+        "CVE-2011-5000",
+        "CVE-2026-73281",
+        "CVE-2026-35387",
+        "CVE-2026-35388",
+        "CVE-2026-73283",
+        "CVE-2026-106584",
+        "CVE-2026-106586",
+        "CVE-2026-106583",
+        "CVE-2026-106553",
+        "CVE-2026-106555",
+        "CVE-2008-3259"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): ssh_enum. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 22,
+          "proto": "tcp",
+          "service": "ssh",
+          "product": "OpenSSH",
+          "version": "4.7p1 Debian 8ubuntu1",
+          "verification": "confirmed",
+          "output": "62 CVEs; worst CVE-2010-4478 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "PostgreSQL 8.3 < 14.23 - 55 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade PostgreSQL to 14.23 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2019-10211",
+        "CVE-2015-3166",
+        "CVE-2015-0244",
+        "CVE-2018-1115",
+        "CVE-2015-0241",
+        "CVE-2015-0242",
+        "CVE-2015-0243",
+        "CVE-2020-25695",
+        "CVE-2019-10127",
+        "CVE-2026-6473",
+        "CVE-2026-6475",
+        "CVE-2026-6477",
+        "CVE-2026-6637",
+        "CVE-2010-1169",
+        "CVE-2010-1447",
+        "CVE-2016-5423",
+        "CVE-2016-7048",
+        "CVE-2020-25694",
+        "CVE-2019-10128",
+        "CVE-2016-0773",
+        "CVE-2017-7484",
+        "CVE-2016-0768",
+        "CVE-2015-3167",
+        "CVE-2026-6479",
+        "CVE-2017-14798",
+        "CVE-2016-5424",
+        "CVE-2019-10210",
+        "CVE-2009-3231",
+        "CVE-2012-0868",
+        "CVE-2010-0442",
+        "CVE-2012-0866",
+        "CVE-2012-3489",
+        "CVE-2014-0061",
+        "CVE-2014-0063",
+        "CVE-2014-0064",
+        "CVE-2014-0065",
+        "CVE-2026-6478",
+        "CVE-2015-5288",
+        "CVE-2010-1170",
+        "CVE-2010-3433",
+        "CVE-2010-1975",
+        "CVE-2026-6472",
+        "CVE-2011-2483",
+        "CVE-2012-3488",
+        "CVE-2014-0062",
+        "CVE-2014-0067",
+        "CVE-2012-2143",
+        "CVE-2015-3165",
+        "CVE-2014-8161",
+        "CVE-2021-3393",
+        "CVE-2026-6474",
+        "CVE-2012-2655",
+        "CVE-2014-0060",
+        "CVE-2014-0066",
+        "CVE-2010-0733"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): pgsql_databases, postgres_default_creds, postgres_hashes. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": "55 CVEs; worst CVE-2019-10211 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "ProFTPD 1.3.1 < 1.3.9b - 26 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "not_verified",
+      "remediation": "Upgrade ProFTPD to 1.3.9b or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2019-12815",
+        "CVE-2011-4130",
+        "CVE-2026-63090",
+        "CVE-2026-42167",
+        "CVE-2026-35025",
+        "CVE-2009-0542",
+        "CVE-2016-3125",
+        "CVE-2019-18217",
+        "CVE-2019-19270",
+        "CVE-2019-19271",
+        "CVE-2019-19272",
+        "CVE-2020-9272",
+        "CVE-2021-46854",
+        "CVE-2023-51713",
+        "CVE-2026-53994",
+        "CVE-2008-4242",
+        "CVE-2009-0543",
+        "CVE-2010-4652",
+        "CVE-2026-63091",
+        "CVE-2023-48795",
+        "CVE-2009-3639",
+        "CVE-2017-7418",
+        "CVE-2011-1137",
+        "CVE-2019-19269",
+        "CVE-2008-7265",
+        "CVE-2012-6095"
+      ],
+      "notes": [
+        "Needs manual verification - version-based hint only; no independent signal corroborates this CVE on the host."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 2121,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "ProFTPD",
+          "version": "1.3.1",
+          "verification": "not_verified",
+          "output": "26 CVEs; worst CVE-2019-12815 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Ruby 1.8 < 2.4.1 - 2 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "not_verified",
+      "remediation": "Upgrade Ruby to 2.4.1 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2017-9225",
+        "CVE-2017-9229"
+      ],
+      "notes": [
+        "Needs manual verification - version-based hint only; no independent signal corroborates this CVE on the host."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8787,
+          "proto": "tcp",
+          "service": "drb",
+          "product": "Ruby DRb RMI",
+          "version": null,
+          "verification": "not_verified",
+          "output": "2 CVEs; worst CVE-2017-9225 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Samba 3 < 4.19.2 - 52 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade Samba to 4.19.2 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2004-1154",
+        "CVE-2004-0882",
+        "CVE-2007-2446",
+        "CVE-2012-1182",
+        "CVE-2022-45141",
+        "CVE-2007-4572",
+        "CVE-2007-5398",
+        "CVE-2007-6015",
+        "CVE-2023-3961",
+        "CVE-2021-44142",
+        "CVE-2022-2031",
+        "CVE-2020-25717",
+        "CVE-2012-0870",
+        "CVE-2004-0082",
+        "CVE-2004-0815",
+        "CVE-2008-1105",
+        "CVE-2010-2063",
+        "CVE-2010-3069",
+        "CVE-2017-2619",
+        "CVE-2023-34966",
+        "CVE-2017-12151",
+        "CVE-2004-0186",
+        "CVE-2015-5252",
+        "CVE-2011-2522",
+        "CVE-2021-20316",
+        "CVE-2017-9461",
+        "CVE-2019-3824",
+        "CVE-2019-10218",
+        "CVE-2021-3671",
+        "CVE-2023-42670",
+        "CVE-2023-4091",
+        "CVE-2026-58224",
+        "CVE-2007-2447",
+        "CVE-2016-2124",
+        "CVE-2023-5568",
+        "CVE-2023-34967",
+        "CVE-2023-34968",
+        "CVE-2004-0686",
+        "CVE-2010-1635",
+        "CVE-2010-1642",
+        "CVE-2018-10858",
+        "CVE-2021-44141",
+        "CVE-2022-32742",
+        "CVE-2017-12163",
+        "CVE-2009-2906",
+        "CVE-2013-0454",
+        "CVE-2011-1678",
+        "CVE-2011-2694",
+        "CVE-2021-43566",
+        "CVE-2010-0547",
+        "CVE-2009-2948",
+        "CVE-2011-2724"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): enum4linux, netexec_smb, smb_enum, smb_spider. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "52 CVEs; worst CVE-2004-1154 (CVSS 10.0)"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 445,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "52 CVEs; worst CVE-2004-1154 (CVSS 10.0)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Unauthenticated bind shell",
+      "severity": "critical",
+      "category": "dangerous",
+      "rule_id": "dangerous.bindshell",
+      "verification": "not_verified",
+      "remediation": "Remove the listening shell; this is a backdoor/compromise indicator.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 1524,
+          "proto": "tcp",
+          "service": "bindshell",
+          "product": "Metasploitable root shell",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: MySQL empty root password",
+      "severity": "critical",
+      "category": "verified",
+      "rule_id": "check.mysql_empty_password",
+      "verification": "confirmed",
+      "remediation": "Set a strong MySQL root password and restrict remote access.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": "[mysql-empty-password] root account has empty password"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3306 --script mysql-empty-password -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-mysql_empty_password-3306-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: PostgreSQL default/weak credentials",
+      "severity": "critical",
+      "category": "verified",
+      "rule_id": "check.postgres_default_creds",
+      "verification": "confirmed",
+      "remediation": "Set a strong PostgreSQL password and restrict remote access to trusted hosts.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": "[pgsql-brute] postgres:p******s => Valid credentials"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 5432 --script pgsql-brute --script-args userdb=/workspace/icepick/wordlists/default-user.lst,passdb=/workspace/icepick/wordlists/default-pass.lst,brute.firstonly=true,brute.retries=1,unpwdb.timelimit=40s -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-postgres_default_creds-5432-003-20261211-075515",
+      "credentials": [
+        {
+          "account": "postgres",
+          "secret": "p******s"
+        }
+      ]
+    },
+    {
+      "title": "Verified: distcc daemon RCE",
+      "severity": "critical",
+      "category": "verified",
+      "rule_id": "check.distcc_rce",
+      "verification": "confirmed",
+      "remediation": "Disable distccd or restrict it to trusted build hosts.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3632,
+          "proto": "tcp",
+          "service": "distccd",
+          "product": "distccd",
+          "version": "v1",
+          "verification": "confirmed",
+          "output": "[distcc-cve2004-2687] VULNERABLE:\n  distcc Daemon Command Execution\n    State: VULNERABLE (Exploitable)\n    IDs:  CVE:CVE-2004-2687\n    Risk factor: High  CVSSv2: 9.3 (HIGH) (AV:N/AC:M/Au:N/C:C/I:C/A:C)\n      Allows executing of arbitrary commands on systems running distccd 3.1 and\n      earlier. Th"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3632 --script distcc-cve2004-2687 -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-distcc_rce-3632-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: nuclei templated web scan",
+      "severity": "critical",
+      "category": "verified",
+      "rule_id": "check.nuclei",
+      "verification": "confirmed",
+      "remediation": "Review and remediate each reported issue.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "low: weak-cipher-suites @ 192.168.56.10:5986\nlow: weak-cipher-suites @ 192.168.56.10:5986"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "low: weak-cipher-suites @ 192.168.56.11:5986\nlow: weak-cipher-suites @ 192.168.56.11:5986"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": "high: smb-anonymous-access @ 192.168.56.22:445"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "low: weak-cipher-suites @ 192.168.56.22:5986\nlow: weak-cipher-suites @ 192.168.56.22:5986"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "high: CVE-2012-1823 @ http://192.168.56.104:80/index.php?-d+allow_url_include%3don+-d+auto_prepend_file%3dphp%3a//input\ncritical: CVE-2026-109618 @ http://192.168.56.104:80/\nlow: phpinfo-files @ http://192.168.56.104:80//phpinfo.php\nlow: apache-mod-negotiation-listing @ http://192.168.56.104:80/inde"
+        }
+      ],
+      "command": "nuclei -u http://192.168.56.10:80/ -jsonl -silent -nc -tags exposure,exposures,misconfig,misconfiguration,config,backup,tech,cve,default-login,disclosure,takeover -severity low,medium,high,critical -rate-limit 150 -c 25 -timeout 6 -retries 1",
+      "evidence_ref": "tool_check-nuclei-80-003-20261211-075515",
+      "credentials": [
+        {
+          "account": "192.168.56.10",
+          "secret": "5986"
+        },
+        {
+          "account": "192.168.56.11",
+          "secret": "5986"
+        },
+        {
+          "account": "192.168.56.22",
+          "secret": "445"
+        },
+        {
+          "account": "192.168.56.22",
+          "secret": "5986"
+        },
+        {
+          "account": "http",
+          "secret": "//192.168.56.104:80/inde"
+        }
+      ]
+    },
+    {
+      "title": "Verified: vsftpd 2.3.4 backdoor",
+      "severity": "critical",
+      "category": "verified",
+      "rule_id": "check.ftp_vsftpd_backdoor",
+      "verification": "confirmed",
+      "remediation": "Rebuild the host; a backdoored vsftpd indicates compromise.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": "[ftp-vsftpd-backdoor] VULNERABLE:\n  vsFTPd version 2.3.4 backdoor\n    State: VULNERABLE (Exploitable)\n    IDs:  CVE:CVE-2011-2523  BID:48539\n      vsFTPd version 2.3.4 backdoor, this was reported on 2011-07-04.\n    Disclosure date: 2011-07-03\n    Exploit results:\n      Shell command: id\n      Result"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 21 --script ftp-vsftpd-backdoor -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-ftp_vsftpd_backdoor-21-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "distcc daemon exposed (remote code execution risk)",
+      "severity": "critical",
+      "category": "dangerous",
+      "rule_id": "dangerous.distcc",
+      "verification": "confirmed",
+      "remediation": "Disable distccd or firewall it to trusted build hosts only.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3632,
+          "proto": "tcp",
+          "service": "distccd",
+          "product": "distccd",
+          "version": "v1",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3632 --script distcc-cve2004-2687 -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-distcc_rce-3632-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "vsftpd 2.3.4 < 3.0.2 - 2 known vulnerabilities",
+      "severity": "critical",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade vsftpd to 3.0.2 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2011-2523",
+        "CVE-2015-1419"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): ftp_anonymous, ftp_vsftpd_backdoor. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": "2 CVEs; worst CVE-2011-2523 (CVSS 9.8)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Cleartext remote login (telnet)",
+      "severity": "high",
+      "category": "cleartext",
+      "rule_id": "cleartext.telnet",
+      "verification": "not_verified",
+      "remediation": "Disable telnet; use SSH.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 23,
+          "proto": "tcp",
+          "service": "telnet",
+          "product": "Linux telnetd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Insecure Berkeley r-services (rexec/rlogin/rsh)",
+      "severity": "high",
+      "category": "dangerous",
+      "rule_id": "dangerous.rservices",
+      "verification": "not_verified",
+      "remediation": "Disable r-services; use SSH with key auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 512,
+          "proto": "tcp",
+          "service": "exec",
+          "product": "netkit-rsh rexecd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 513,
+          "proto": "tcp",
+          "service": "login",
+          "product": null,
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 514,
+          "proto": "tcp",
+          "service": "shell",
+          "product": "Netkit rshd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 512 --script rexec-brute,rlogin-brute,rsh-brute --script-args userdb=/workspace/icepick/wordlists/default-user.lst,passdb=/workspace/icepick/wordlists/default-pass.lst,brute.firstonly=true,brute.retries=1,unpwdb.timelimit=40s -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-rservices_creds-512-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Java RMI registry exposed (deserialization risk)",
+      "severity": "high",
+      "category": "dangerous",
+      "rule_id": "dangerous.rmi",
+      "verification": "partial",
+      "remediation": "Firewall RMI; disable remote class loading.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 1099,
+          "proto": "tcp",
+          "service": "java-rmi",
+          "product": "GNU Classpath grmiregistry",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 58870,
+          "proto": "tcp",
+          "service": "java-rmi",
+          "product": "GNU Classpath grmiregistry",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 1099 --script rmi-dumpregistry -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-rmi_registry-1099-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "MySQL 5.0.51a < 8.0.32 - 208 known vulnerabilities",
+      "severity": "high",
+      "category": "cve",
+      "rule_id": "cve.version",
+      "verification": "confirmed",
+      "remediation": "Upgrade MySQL to 8.0.32 or later. Distributions often backport fixes without changing the banner, so confirm the installed package version before relying on this.",
+      "references": [
+        "CVE-2009-2446",
+        "CVE-2017-15945",
+        "CVE-2016-3440",
+        "CVE-2020-1967",
+        "CVE-2008-0226",
+        "CVE-2009-4484",
+        "CVE-2023-21980",
+        "CVE-2009-4028",
+        "CVE-2009-5026",
+        "CVE-2013-2395",
+        "CVE-2013-5860",
+        "CVE-2013-5882",
+        "CVE-2016-0504",
+        "CVE-2010-1848",
+        "CVE-2012-4414",
+        "CVE-2014-2444",
+        "CVE-2014-2484",
+        "CVE-2015-2617",
+        "CVE-2016-3518",
+        "CVE-2017-3256",
+        "CVE-2017-3452",
+        "CVE-2017-10167",
+        "CVE-2020-14830",
+        "CVE-2020-14846",
+        "CVE-2012-3147",
+        "CVE-2008-7247",
+        "CVE-2010-1850",
+        "CVE-2018-0735",
+        "CVE-2020-1971",
+        "CVE-2015-3152",
+        "CVE-2016-3588",
+        "CVE-2021-2356",
+        "CVE-2013-3798",
+        "CVE-2016-0652",
+        "CVE-2016-0653",
+        "CVE-2016-0654",
+        "CVE-2016-0656",
+        "CVE-2016-0657",
+        "CVE-2016-0658",
+        "CVE-2016-0659",
+        "CVE-2016-0662",
+        "CVE-2017-3454",
+        "CVE-2020-14760",
+        "CVE-2017-3455",
+        "CVE-2019-2731",
+        "CVE-2017-3529",
+        "CVE-2017-3637",
+        "CVE-2019-2741",
+        "CVE-2010-1621",
+        "CVE-2010-1849",
+        "CVE-2010-3833",
+        "CVE-2013-1570",
+        "CVE-2015-2575",
+        "CVE-2016-3424",
+        "CVE-2016-5436",
+        "CVE-2016-5437",
+        "CVE-2016-5441",
+        "CVE-2016-5442",
+        "CVE-2016-5628",
+        "CVE-2016-5631",
+        "CVE-2016-5632",
+        "CVE-2016-5633",
+        "CVE-2016-5634",
+        "CVE-2016-5635",
+        "CVE-2017-3251",
+        "CVE-2017-3457",
+        "CVE-2017-3458",
+        "CVE-2017-3459",
+        "CVE-2017-3460",
+        "CVE-2017-3638",
+        "CVE-2017-3639",
+        "CVE-2017-3640",
+        "CVE-2017-3642",
+        "CVE-2017-3643",
+        "CVE-2017-3644",
+        "CVE-2017-3645",
+        "CVE-2017-3646",
+        "CVE-2017-10165",
+        "CVE-2017-10284",
+        "CVE-2017-10296",
+        "CVE-2017-10311",
+        "CVE-2017-10313",
+        "CVE-2018-3061",
+        "CVE-2018-3071",
+        "CVE-2019-2755",
+        "CVE-2019-2757",
+        "CVE-2020-14814",
+        "CVE-2020-14837",
+        "CVE-2020-14839",
+        "CVE-2020-14845",
+        "CVE-2020-14852",
+        "CVE-2022-21417",
+        "CVE-2023-21977",
+        "CVE-2023-22007",
+        "CVE-2023-22015",
+        "CVE-2023-22026",
+        "CVE-2023-22028",
+        "CVE-2016-0663",
+        "CVE-2016-5443",
+        "CVE-2016-8289",
+        "CVE-2008-2079",
+        "CVE-2008-4097",
+        "CVE-2016-8287",
+        "CVE-2016-0667",
+        "CVE-2016-8290",
+        "CVE-2022-21444",
+        "CVE-2014-0433",
+        "CVE-2016-0594",
+        "CVE-2017-3465",
+        "CVE-2007-5925",
+        "CVE-2008-3963",
+        "CVE-2009-0819",
+        "CVE-2009-4019",
+        "CVE-2010-3677",
+        "CVE-2010-3682",
+        "CVE-2010-3834",
+        "CVE-2010-3836",
+        "CVE-2010-3837",
+        "CVE-2010-3838",
+        "CVE-2012-0087",
+        "CVE-2012-0101",
+        "CVE-2012-0102",
+        "CVE-2012-0484",
+        "CVE-2012-0490",
+        "CVE-2012-0583",
+        "CVE-2012-1696",
+        "CVE-2012-3144",
+        "CVE-2013-3795",
+        "CVE-2013-3796",
+        "CVE-2013-3806",
+        "CVE-2013-3807",
+        "CVE-2013-5767",
+        "CVE-2013-5786",
+        "CVE-2013-5894",
+        "CVE-2013-5881",
+        "CVE-2014-2434",
+        "CVE-2014-2435",
+        "CVE-2014-2442",
+        "CVE-2014-2450",
+        "CVE-2014-4233",
+        "CVE-2014-4238",
+        "CVE-2015-0409",
+        "CVE-2015-0405",
+        "CVE-2015-0423",
+        "CVE-2015-0438",
+        "CVE-2015-0439",
+        "CVE-2015-0500",
+        "CVE-2015-0503",
+        "CVE-2015-0508",
+        "CVE-2015-2611",
+        "CVE-2015-4756",
+        "CVE-2015-4772",
+        "CVE-2015-4730",
+        "CVE-2015-4800",
+        "CVE-2015-4833",
+        "CVE-2015-4862",
+        "CVE-2015-4904",
+        "CVE-2015-4905",
+        "CVE-2016-0503",
+        "CVE-2016-0595",
+        "CVE-2016-0611",
+        "CVE-2016-0616",
+        "CVE-2017-3467",
+        "CVE-2017-3650",
+        "CVE-2010-1626",
+        "CVE-2014-4240",
+        "CVE-2010-2008",
+        "CVE-2012-3149",
+        "CVE-2012-3156",
+        "CVE-2013-1566",
+        "CVE-2013-1567",
+        "CVE-2013-2381",
+        "CVE-2013-3810",
+        "CVE-2013-3811",
+        "CVE-2013-5793",
+        "CVE-2014-0427",
+        "CVE-2014-0431",
+        "CVE-2014-2451",
+        "CVE-2015-0385",
+        "CVE-2015-0506",
+        "CVE-2015-0507",
+        "CVE-2015-2567",
+        "CVE-2015-2639",
+        "CVE-2015-2641",
+        "CVE-2015-4761",
+        "CVE-2015-4769",
+        "CVE-2015-4771",
+        "CVE-2015-4791",
+        "CVE-2015-4890",
+        "CVE-2016-0610",
+        "CVE-2014-4214",
+        "CVE-2016-8286",
+        "CVE-2017-3319",
+        "CVE-2017-3468",
+        "CVE-2012-0114",
+        "CVE-2014-0430",
+        "CVE-2015-0511",
+        "CVE-2015-2566",
+        "CVE-2016-0607",
+        "CVE-2017-3320",
+        "CVE-2012-4452",
+        "CVE-2013-5770",
+        "CVE-2015-2661",
+        "CVE-2015-4910",
+        "CVE-2015-4766",
+        "CVE-2012-0075",
+        "CVE-2015-0498",
+        "CVE-2015-4767"
+      ],
+      "notes": [
+        "Corroborated by independent confirmed check(s): mysql_databases, mysql_empty_password. These raise confidence that the service and version are real; they do not themselves prove the specific CVE is exploitable."
+      ],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": "208 CVEs; worst CVE-2009-2446 (CVSS 8.5)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for Apache httpd 2.2.8",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "confirmed",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-16798"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "1 public exploit(s): Apache Tomcat mod_jk 1.2.20 - Remote Buffer Overflow (Metasploit)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for MySQL 5.0.51a-3ubuntu5",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "confirmed",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-1742",
+        "EDB-24250",
+        "EDB-311",
+        "EDB-1518",
+        "EDB-3274",
+        "EDB-27326",
+        "EDB-1741",
+        "EDB-4615",
+        "EDB-9085",
+        "EDB-33077",
+        "EDB-30020",
+        "EDB-29724",
+        "EDB-41954",
+        "EDB-41954",
+        "EDB-960",
+        "EDB-34522",
+        "EDB-34521",
+        "EDB-15467",
+        "EDB-34796",
+        "EDB-20044"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": "20 public exploit(s): MySQL 4.1.18/5.0.20 - Local/Remote Information Leakage; MySQL 4.1/5.0 - Authentication Bypass; MySQL 4.1/5.0 - Zero-Length Password Authentication Bypass; MySQL 4.x/5.0 (Linux) - User-Defined Function (UDF) Dynamic Library (2) (+16 more)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for NTP v3",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "not_verified",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-16960",
+        "EDB-40120",
+        "EDB-44909",
+        "EDB-40840",
+        "EDB-40806",
+        "EDB-16285",
+        "EDB-39445",
+        "EDB-41764",
+        "EDB-33073"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 123,
+          "proto": "udp",
+          "service": "ntp",
+          "product": "NTP",
+          "version": "v3",
+          "verification": "not_verified",
+          "output": "9 public exploit(s): Linux NTP query client 4.2.6p1 - Heap Overflow; Meinberg NTP Time Server ELX800/GPS M4x V5.30p - Remote Command Execution / Escalate Privileges; ntp 4.2.8p11 - Local Buffer Overflow (PoC); NTP 4.2.8p3 - Denial of Service (+5 more)"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 123,
+          "proto": "udp",
+          "service": "ntp",
+          "product": "NTP",
+          "version": "v3",
+          "verification": "not_verified",
+          "output": "9 public exploit(s): Linux NTP query client 4.2.6p1 - Heap Overflow; Meinberg NTP Time Server ELX800/GPS M4x V5.30p - Remote Command Execution / Escalate Privileges; ntp 4.2.8p11 - Local Buffer Overflow (PoC); NTP 4.2.8p3 - Denial of Service (+5 more)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for OpenSSH 4.7p1 Debian 8ubuntu1",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "confirmed",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-45233",
+        "EDB-45210",
+        "EDB-45001",
+        "EDB-45000",
+        "EDB-40963",
+        "EDB-40962",
+        "EDB-45939"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 22,
+          "proto": "tcp",
+          "service": "ssh",
+          "product": "OpenSSH",
+          "version": "4.7p1 Debian 8ubuntu1",
+          "verification": "confirmed",
+          "output": "7 public exploit(s): OpenSSH 2.3 < 7.7 - Username Enumeration; OpenSSH 2.3 < 7.7 - Username Enumeration (PoC); OpenSSH < 6.6 SFTP - Command Execution; OpenSSH < 6.6 SFTP (x64) - Command Execution (+3 more)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for PostgreSQL DB 8.3.0 - 8.3.7",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "confirmed",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-32849",
+        "EDB-32847"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": "2 public exploit(s): PostgreSQL 8.3.6 - Conversion Encoding Remote Denial of Service; PostgreSQL 8.3.6 - Low Cost Function Information Disclosure"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for ProFTPD 1.3.1",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "not_verified",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-16852",
+        "EDB-3730",
+        "EDB-3330",
+        "EDB-3333",
+        "EDB-2928",
+        "EDB-10044",
+        "EDB-2856",
+        "EDB-16878",
+        "EDB-16851",
+        "EDB-16921",
+        "EDB-15662",
+        "EDB-36742",
+        "EDB-37262",
+        "EDB-49908",
+        "EDB-36803",
+        "EDB-49697",
+        "EDB-32798",
+        "EDB-4312",
+        "EDB-394",
+        "EDB-15449"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 2121,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "ProFTPD",
+          "version": "1.3.1",
+          "verification": "not_verified",
+          "output": "20 public exploit(s): ProFTPd 1.2 < 1.3.0 (Linux) - 'sreplace' Remote Buffer Overflow (Metasploit); ProFTPd 1.3.0/1.3.0a - 'mod_ctrls' exec-shield Local Overflow; ProFTPd 1.3.0/1.3.0a - 'mod_ctrls' 'support' Local Buffer Overflow (1); ProFTPd 1.3.0/1.3.0a - 'mod_ctrls' 'support' Local Buffer Overflow (2) (+16 more)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Public exploit available for vsftpd 2.3.4",
+      "severity": "high",
+      "category": "exploit",
+      "rule_id": "exploit.available",
+      "verification": "confirmed",
+      "remediation": "Confirm the running version, then prioritise patching - a public exploit sharply lowers the effort to compromise.",
+      "references": [
+        "EDB-16270",
+        "EDB-49757",
+        "EDB-17491"
+      ],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": "3 public exploit(s): vsftpd 2.3.2 - Denial of Service; vsftpd 2.3.4 - Backdoor Command Execution; vsftpd 2.3.4 - Backdoor Command Execution (Metasploit)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Tomcat Host Manager exposed",
+      "severity": "high",
+      "category": "web",
+      "rule_id": "web.exposure.adminapp",
+      "verification": "not_verified",
+      "remediation": "Restrict the Host Manager app; remove default credentials.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "HTTP 401 (protected)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Tomcat Manager exposed",
+      "severity": "high",
+      "category": "web",
+      "rule_id": "web.exposure.adminapp",
+      "verification": "not_verified",
+      "remediation": "Restrict the Manager app; remove default credentials.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "HTTP 401 (protected)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Accessible MySQL databases (empty root password): information_schema, dvwa, metasploit, mysql, owasp10, tikiwiki, tikiwiki195",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.mysql_databases",
+      "verification": "confirmed",
+      "remediation": "Set a strong MySQL root password and restrict network access; review the exposed databases for sensitive data.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": "information_schema, dvwa, metasploit, mysql, owasp10, tikiwiki, tikiwiki195"
+        }
+      ],
+      "command": "mysql -h 192.168.56.104 -P 3306 -u root --skip-ssl -N -e show databases;",
+      "evidence_ref": "mysql_databases-192-168-56-104-3306-007-20261211-080111",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Accessible PostgreSQL databases (default credentials): postgres",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.pgsql_databases",
+      "verification": "confirmed",
+      "remediation": "Set a strong PostgreSQL password and restrict network access; review the exposed databases for sensitive data.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": "postgres"
+        }
+      ],
+      "command": "psql postgresql://postgres:p******s@192.168.56.104:5432/postgres -At -c SELECT datname FROM pg_database WHERE NOT datistemplate;",
+      "evidence_ref": "pgsql_databases-192-168-56-104-5432-007-20261211-080111",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Anonymous SMB share(s) readable: tmp",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.smb_spider",
+      "verification": "confirmed",
+      "remediation": "Restrict anonymous/guest access to SMB shares; require authentication and apply least-privilege share permissions.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "tmp (7 item(s))"
+        }
+      ],
+      "command": "smbclient -L //192.168.56.11 -N",
+      "evidence_ref": "smb_spider-192-168-56-11-006-20261211-080110",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Credential reuse: north.sevenkingdoms.local\\robb.stark authenticates to 3 SMB hosts",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.cred_reuse",
+      "verification": "confirmed",
+      "remediation": "This credential authenticates to multiple hosts - a single compromised account grants lateral reach. Use unique per-host local accounts (LAPS) and tier administrative credentials.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "192.168.56.10, 192.168.56.11, 192.168.56.22"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "192.168.56.10, 192.168.56.11, 192.168.56.22"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "192.168.56.10, 192.168.56.11, 192.168.56.22"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": [
+        {
+          "account": "north.sevenkingdoms.local\\robb.stark",
+          "secret": "192.168.56.10, 192.168.56.11, 192.168.56.22"
+        }
+      ]
+    },
+    {
+      "title": "Verified: Java RMI remote class loading",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.rmi_classloader",
+      "verification": "confirmed",
+      "remediation": "Disable remote class loading on the RMI service; firewall it.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 1099,
+          "proto": "tcp",
+          "service": "java-rmi",
+          "product": "GNU Classpath grmiregistry",
+          "version": null,
+          "verification": "confirmed",
+          "output": "[rmi-vuln-classloader] VULNERABLE:\n  RMI registry default configuration remote code execution vulnerability\n    State: VULNERABLE\n      Default configuration of RMI registry allows loading classes from remote URLs which can lead to remote code execution.\n      \n    References:\n      https://github.c"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 1099 --script rmi-vuln-classloader -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-rmi_classloader-1099-003-20261211-075515",
+      "credentials": [
+        {
+          "account": "https",
+          "secret": "//github.c"
+        }
+      ]
+    },
+    {
+      "title": "Verified: Kerberoastable SPN account(s): sansa.stark, jon.snow, sql_svc",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.kerberoast",
+      "verification": "confirmed",
+      "remediation": "These service accounts have SPNs, so any authenticated user can request their service tickets and crack them offline (Kerberoasting). Use long (25+ char) managed/group-managed service account passwords, or gMSA, and remove unused SPNs.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.11",
+          "port": 88,
+          "proto": "tcp",
+          "service": "kerberos-sec",
+          "product": "Microsoft Windows Kerberos",
+          "version": null,
+          "verification": "confirmed",
+          "output": "sansa.stark, jon.snow, sql_svc - 3 hash(es) saved to loot/hashes/krb5tgs_13100.txt (hashcat -m 13100)"
+        }
+      ],
+      "command": "GetUserSPNs north.sevenkingdoms.local/robb.stark -dc-ip 192.168.56.11 -request",
+      "evidence_ref": "kerberoast-192-168-56-11-011-20261211-080136",
+      "credentials": []
+    },
+    {
+      "title": "Verified: NFS exports",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.nfs_exports",
+      "verification": "confirmed",
+      "remediation": "Restrict NFS exports; never export / with no_root_squash.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 111,
+          "proto": "tcp",
+          "service": "rpcbind",
+          "product": null,
+          "version": "2",
+          "verification": "confirmed",
+          "output": "[nfs-showmount] / *"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 111 --script nfs-showmount,nfs-ls -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-nfs_exports-111-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: POSTGRES password hashes captured (1): postgres",
+      "severity": "high",
+      "category": "verified",
+      "rule_id": "check.postgres_hashes",
+      "verification": "confirmed",
+      "remediation": "Rotate every PostgreSQL account password and replace the default postgres login; the pg_shadow hashes are crackable offline.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": "1 hash(es) saved to loot/hashes/postgres_12.txt (hashcat -m 12)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "ASP.NET trace viewer exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.trace",
+      "verification": "partial",
+      "remediation": "Disable tracing in production.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "not_verified",
+          "output": "HTTP 403 (protected)"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": "HTTP 403 (protected)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Apache server-status exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.status",
+      "verification": "confirmed",
+      "remediation": "Restrict mod_status to localhost.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 403 (protected)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Cleartext file transfer (FTP)",
+      "severity": "medium",
+      "category": "cleartext",
+      "rule_id": "cleartext.ftp",
+      "verification": "partial",
+      "remediation": "Use SFTP/FTPS; disable anonymous access.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 2121,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "ProFTPD",
+          "version": "1.3.1",
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 21 --script ftp-vsftpd-backdoor -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-ftp_vsftpd_backdoor-21-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Database service exposed (MS SQL)",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.mssql",
+      "verification": "not_verified",
+      "remediation": "Firewall; require auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.22",
+          "port": 1433,
+          "proto": "tcp",
+          "service": "ms-sql-s",
+          "product": "Microsoft SQL Server 2019",
+          "version": "15.00.2000",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 49805,
+          "proto": "tcp",
+          "service": "ms-sql-s",
+          "product": "Microsoft SQL Server 2019",
+          "version": "15.00.2000",
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 1433 --script ms-sql-ntlm-info -oX - 192.168.56.22",
+      "evidence_ref": "nse_check-mssql_ntlm_info-1433-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Database service exposed (MySQL)",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.mysql",
+      "verification": "confirmed",
+      "remediation": "Bind to localhost or firewall; require auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3306 --script mysql-empty-password -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-mysql_empty_password-3306-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Database service exposed (PostgreSQL)",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.postgres",
+      "verification": "confirmed",
+      "remediation": "Bind to localhost or firewall; require auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 5432 --script pgsql-brute --script-args userdb=/workspace/icepick/wordlists/default-user.lst,passdb=/workspace/icepick/wordlists/default-pass.lst,brute.firstonly=true,brute.retries=1,unpwdb.timelimit=40s -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-postgres_default_creds-5432-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Directory listing enabled: /dav/",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.dirlisting",
+      "verification": "confirmed",
+      "remediation": "Disable automatic directory indexing (Options -Indexes / autoindex off).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "listing at /dav/"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Directory listing enabled: /test/",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.dirlisting",
+      "verification": "confirmed",
+      "remediation": "Disable automatic directory indexing (Options -Indexes / autoindex off).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "listing at /test/"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Directory listing enabled: /webdav/",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.dirlisting",
+      "verification": "not_verified",
+      "remediation": "Disable automatic directory indexing (Options -Indexes / autoindex off).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "listing at /webdav/"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "IRC service exposed",
+      "severity": "medium",
+      "category": "dangerous",
+      "rule_id": "dangerous.irc",
+      "verification": "not_verified",
+      "remediation": "Remove if unexpected; patch and restrict.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 6667,
+          "proto": "tcp",
+          "service": "irc",
+          "product": "UnrealIRCd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 6697,
+          "proto": "tcp",
+          "service": "irc",
+          "product": "UnrealIRCd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 6667 --script irc-unrealircd-backdoor -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-irc_unrealircd_backdoor-6667-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Intentionally-vulnerable app exposed (DVWA)",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.vulnapp",
+      "verification": "confirmed",
+      "remediation": "Remove from any exposed host.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 302"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Intentionally-vulnerable app exposed (Mutillidae)",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.vulnapp",
+      "verification": "confirmed",
+      "remediation": "Remove from any exposed host.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "NFS export service exposed",
+      "severity": "medium",
+      "category": "dangerous",
+      "rule_id": "dangerous.nfs",
+      "verification": "not_verified",
+      "remediation": "Restrict exports and client ranges.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 2049,
+          "proto": "tcp",
+          "service": "nfs",
+          "product": null,
+          "version": "2-4",
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 2049 --script nfs-showmount,nfs-ls -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-nfs_exports-2049-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Remote desktop exposed (RDP)",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.rdp",
+      "verification": "confirmed",
+      "remediation": "Restrict via VPN; enable NLA.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3389 --script rdp-ntlm-info -oX - 192.168.56.10",
+      "evidence_ref": "nse_check-rdp_ntlm_info-3389-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Remote desktop exposed (VNC)",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.vnc",
+      "verification": "not_verified",
+      "remediation": "Tunnel over SSH/VPN; require strong auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5900,
+          "proto": "tcp",
+          "service": "vnc",
+          "product": "VNC",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 5900 --script realvnc-auth-bypass,vnc-brute --script-args userdb=/workspace/icepick/wordlists/default-user.lst,passdb=/workspace/icepick/wordlists/default-pass.lst,brute.firstonly=true,brute.retries=1,unpwdb.timelimit=40s -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-vnc_weak_auth-5900-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "SMB/NetBIOS file sharing exposed",
+      "severity": "medium",
+      "category": "exposed",
+      "rule_id": "exposed.smb",
+      "verification": "partial",
+      "remediation": "Restrict to trusted networks; disable SMBv1.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Microsoft Windows netbios-ssn",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Microsoft Windows netbios-ssn",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Microsoft Windows netbios-ssn",
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 445,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 139 --script smb-os-discovery,smb-enum-shares -oX - 192.168.56.10",
+      "evidence_ref": "nse_check-smb_enum-139-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "TWiki application exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.app",
+      "verification": "confirmed",
+      "remediation": "Patch and restrict TWiki.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Anonymous FTP access",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.ftp_anonymous",
+      "verification": "confirmed",
+      "remediation": "Disable anonymous FTP access.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": "[ftp-anon] Anonymous FTP login allowed (FTP code 230)"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 21 --script ftp-anon -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-ftp_anonymous-21-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Authenticated SMB: 3 readable share(s) as north.sevenkingdoms.local\\robb.stark",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.smb_authed",
+      "verification": "confirmed",
+      "remediation": "An authenticated user can read these shares; review them for secrets (scripts, configs, credentials) and apply least-privilege share/NTFS permissions.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "readable: CertEnroll, NETLOGON, SYSVOL"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "notable files: C$/dns_log.txt, NETLOGON/script.ps1, NETLOGON/secret.ps1"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "notable files: all/arya.txt"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: SMB enumeration (enum4linux-ng)",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.enum4linux",
+      "verification": "confirmed",
+      "remediation": "Restrict anonymous/null SMB sessions; limit share and user enumeration to authenticated clients.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.11",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Microsoft Windows netbios-ssn",
+          "version": null,
+          "verification": "confirmed",
+          "output": "OS: Windows 10, Windows Server 2019, Windows Server 2016\nusers (10): Guest, arya.stark, brandon.stark, hodor, jeor.mormont, jon.snow, rickon.stark, samwell.tarly, sansa.stark, sql_svc"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "OS: Windows 10, Windows Server 2019, Windows Server 2016\nusers (10): Guest, arya.stark, brandon.stark, hodor, jeor.mormont, jon.snow, rickon.stark, samwell.tarly, sansa.stark, sql_svc"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "OS: Linux/Unix (Samba 3.0.20-Debian)\nshares: ADMIN$, IPC$, opt, print$, tmp\nusers (35): backup, bin, bind, daemon, dhcp, distccd, ftp, games, gnats, irc, klog, libuuid, list, lp, mail, man, msfadmin, mysql, news, nobody, postfix, postgres, proftpd, proxy, root, service, sshd, sync, sys, syslog"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 445,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "OS: Linux/Unix (Samba 3.0.20-Debian)\nshares: ADMIN$, IPC$, opt, print$, tmp\nusers (35): backup, bin, bind, daemon, dhcp, distccd, ftp, games, gnats, irc, klog, libuuid, list, lp, mail, man, msfadmin, mysql, news, nobody, postfix, postgres, proftpd, proxy, root, service, sshd, sync, sys, syslog"
+        }
+      ],
+      "command": "enum4linux-ng -A -oJ /tmp/tmpa62btmv6 192.168.56.10",
+      "evidence_ref": "smb_enum_tool-enum4linux-139-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: SMB enumeration (netexec)",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.netexec_smb",
+      "verification": "confirmed",
+      "remediation": "Restrict anonymous/null SMB access; require SMB signing and disable SMBv1.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "OS: Windows 10 / Server 2019 Build 17763 x64\nnull authentication accepted"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "OS: Windows 10 / Server 2019 Build 17763 x64\nnull authentication accepted"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "OS: Windows 10 / Server 2019 Build 17763 x64\nSMB signing not required"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "OS: Unix\nshares: print$, tmp, opt, IPC$, ADMIN$, -Username-, -Username-\nSMB signing not required\nSMBv1 enabled\nnull authentication accepted"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 445,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "OS: Unix\nshares: print$, tmp, opt, IPC$, ADMIN$, -Username-, -Username-\nSMB signing not required\nSMBv1 enabled\nnull authentication accepted"
+        }
+      ],
+      "command": "nxc smb 192.168.56.10 --port 139 -u  -p  --shares --users --pass-pol",
+      "evidence_ref": "netexec_smb-netexec_smb-139-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: SMB message signing not required",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.smb_signing",
+      "verification": "confirmed",
+      "remediation": "Require SMB signing on all hosts (enforce it on domain controllers via Group Policy); without it, captured NTLM authentication can be relayed to take over other hosts.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.22",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Microsoft Windows netbios-ssn",
+          "version": null,
+          "verification": "confirmed",
+          "output": "[smb2-security-mode] 311: \n    Message signing enabled but not required"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "[smb2-security-mode] 311: \n    Message signing enabled but not required"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 139 --script smb2-security-mode,smb-security-mode -oX - 192.168.56.10",
+      "evidence_ref": "nse_check-smb_signing-139-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: SSH weak host key / KEX / cipher algorithms",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.ssh_enum",
+      "verification": "confirmed",
+      "remediation": "Disable the deprecated SSH KEX/host-key/cipher/MAC algorithms the server still offers (CBC, 3DES, group1-sha1, ssh-dss, arcfour, MD5/SHA1-96 MACs).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 22,
+          "proto": "tcp",
+          "service": "ssh",
+          "product": "OpenSSH",
+          "version": "4.7p1 Debian 8ubuntu1",
+          "verification": "confirmed",
+          "output": "[ssh2-enum-algos] kex_algorithms: (4)\n      diffie-hellman-group-exchange-sha256\n      diffie-hellman-group-exchange-sha1\n      diffie-hellman-group14-sha1\n      diffie-hellman-group1-sha1\n  server_host_key_algorithms: (2)\n      ssh-rsa\n      ssh-dss\n  encryption_algorithms: (13)\n      aes128-cbc\n  "
+        }
+      ],
+      "command": "nmap -Pn -sT -p 22 --script ssh2-enum-algos,ssh-hostkey,ssh-auth-methods -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-ssh_enum-22-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: TLS configuration (sslscan)",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.sslscan",
+      "verification": "confirmed",
+      "remediation": "Disable weak TLS protocols/ciphers; fix certificate issues.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 636,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 3269,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 636,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3269,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.0   enabled\nTLSv1.1   enabled"
+        }
+      ],
+      "command": "sslscan --no-colour 192.168.56.10:636",
+      "evidence_ref": "tool_check-sslscan-636-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: content discovery under http://192.168.56.104/phpMyAdmin/",
+      "severity": "medium",
+      "category": "verified",
+      "rule_id": "check.content_discovery",
+      "verification": "confirmed",
+      "remediation": "Remove exposed files/paths from the web root or require authentication.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "200 http://192.168.56.104/phpMyAdmin/phpinfo.php\n200 http://192.168.56.104/phpMyAdmin/phpinfo"
+        }
+      ],
+      "command": "feroxbuster -u http://192.168.56.10:80/ -w /tmp/tmp4p3dnbzg.txt --silent -k --no-recursion --json -s 200,301,302,401,403 -t 20",
+      "evidence_ref": "tool_check-content_discovery-80-003-20261211-075515",
+      "credentials": [
+        {
+          "account": "http",
+          "secret": "//192.168.56.104/phpMyAdmin/phpinfo"
+        }
+      ]
+    },
+    {
+      "title": "WebDAV path exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.webdav",
+      "verification": "confirmed",
+      "remediation": "Disable WebDAV or require authentication.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "WebDAV path exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.webdav",
+      "verification": "not_verified",
+      "remediation": "Disable WebDAV or require authentication.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "X11 service exposed",
+      "severity": "medium",
+      "category": "dangerous",
+      "rule_id": "dangerous.x11",
+      "verification": "not_verified",
+      "remediation": "Restrict X11 to localhost; use SSH X-forwarding.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 6000,
+          "proto": "tcp",
+          "service": "X11",
+          "product": null,
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 6000 --script x11-access -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-x11_open-6000-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "phpMyAdmin interface exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.adminapp",
+      "verification": "confirmed",
+      "remediation": "Restrict access and require strong auth.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "phpinfo() page exposed",
+      "severity": "medium",
+      "category": "web",
+      "rule_id": "web.exposure.phpinfo",
+      "verification": "confirmed",
+      "remediation": "Remove phpinfo pages from production.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Cleartext web service (HTTP)",
+      "severity": "low",
+      "category": "cleartext",
+      "rule_id": "cleartext.http",
+      "verification": "partial",
+      "remediation": "Serve over HTTPS and redirect HTTP; enable HSTS.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "searchsploit --json Microsoft IIS httpd 10.0",
+      "evidence_ref": "exploit_research-Microsoft-IIS-httpd-005-20261211-080106",
+      "credentials": []
+    },
+    {
+      "title": "HTTP TRACE/TRACK enabled (cross-site tracing)",
+      "severity": "low",
+      "category": "web",
+      "rule_id": "web.method.trace",
+      "verification": "partial",
+      "remediation": "Disable TRACE/TRACK.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "not_verified",
+          "output": "TRACE"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": "TRACE"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: Apache httpd 2.2.8",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "confirmed",
+      "remediation": "Upgrade Apache httpd to a supported release (>= 2.4).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: ISC BIND 9.4.2",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "not_verified",
+      "remediation": "Upgrade ISC BIND to a supported release (>= 9.16).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 53,
+          "proto": "tcp",
+          "service": "domain",
+          "product": "ISC BIND",
+          "version": "9.4.2",
+          "verification": "not_verified",
+          "output": null
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 53,
+          "proto": "udp",
+          "service": "domain",
+          "product": "ISC BIND",
+          "version": "9.4.2",
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: MySQL 5.0.51a-3ubuntu5",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "confirmed",
+      "remediation": "Upgrade MySQL to a supported release (>= 5.6).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 3306,
+          "proto": "tcp",
+          "service": "mysql",
+          "product": "MySQL",
+          "version": "5.0.51a-3ubuntu5",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: OpenSSH 4.7p1 Debian 8ubuntu1",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "confirmed",
+      "remediation": "Upgrade OpenSSH to a supported release (>= 8.0).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 22,
+          "proto": "tcp",
+          "service": "ssh",
+          "product": "OpenSSH",
+          "version": "4.7p1 Debian 8ubuntu1",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: PostgreSQL DB 8.3.0 - 8.3.7",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "confirmed",
+      "remediation": "Upgrade PostgreSQL DB to a supported release (>= 10.0).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 5432,
+          "proto": "tcp",
+          "service": "postgresql",
+          "product": "PostgreSQL DB",
+          "version": "8.3.0 - 8.3.7",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Legacy/end-of-life software: vsftpd 2.3.4",
+      "severity": "low",
+      "category": "legacy",
+      "rule_id": "legacy.eol",
+      "verification": "confirmed",
+      "remediation": "Upgrade vsftpd to a supported release (>= 3.0).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 21,
+          "proto": "tcp",
+          "service": "ftp",
+          "product": "vsftpd",
+          "version": "2.3.4",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Mail transfer without implicit TLS (SMTP)",
+      "severity": "low",
+      "category": "cleartext",
+      "rule_id": "cleartext.smtp",
+      "verification": "not_verified",
+      "remediation": "Enforce STARTTLS.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 25,
+          "proto": "tcp",
+          "service": "smtp",
+          "product": "Postfix smtpd",
+          "version": null,
+          "verification": "not_verified",
+          "output": null
+        }
+      ],
+      "command": "nmap -Pn -sT -p 25 --script smtp-enum-users -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-smtp_user_enum-25-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Missing security response headers",
+      "severity": "low",
+      "category": "web",
+      "rule_id": "web.headers.missing",
+      "verification": "partial",
+      "remediation": "Set the standard security headers (CSP, X-Frame-Options, X-Content-Type-Options, HSTS over TLS, etc.).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "missing: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "missing: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "missing: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "missing: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Notable path accessible: /.htaccess",
+      "severity": "low",
+      "category": "web",
+      "rule_id": "web.exposure.path",
+      "verification": "confirmed",
+      "remediation": "Review whether this path should be publicly reachable.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 403 (protected)"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Notable path accessible: /test/",
+      "severity": "low",
+      "category": "web",
+      "rule_id": "web.exposure.path",
+      "verification": "confirmed",
+      "remediation": "Review whether this path should be publicly reachable.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "HTTP 200"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "RPC portmapper exposed",
+      "severity": "low",
+      "category": "dangerous",
+      "rule_id": "dangerous.rpcbind",
+      "verification": "confirmed",
+      "remediation": "Firewall port 111 to trusted hosts.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 111,
+          "proto": "tcp",
+          "service": "rpcbind",
+          "product": null,
+          "version": "2",
+          "verification": "confirmed",
+          "output": null
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Authenticated AD enumeration (SEVENKINGDOMS): 15 accounts, 3 privileged",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.ad_authed_enum",
+      "verification": "confirmed",
+      "remediation": "Authenticated domain users can enumerate all accounts, groups and privileged-group membership (inherent to AD). Treat the enumerated admins as high-value targets, enforce least-privilege group membership, and tier administrative accounts.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "admins: Administrator, cersei.lannister, robert.baratheon"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 445,
+          "proto": "tcp",
+          "service": "microsoft-ds",
+          "product": null,
+          "version": null,
+          "verification": "confirmed",
+          "output": "admins: Administrator, eddard.stark"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: Kerberos accounts discovered in SEVENKINGDOMS.LOCAL (4)",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.kerberos_userenum",
+      "verification": "confirmed",
+      "remediation": "Kerberos username enumeration is largely inherent to the protocol; treat the enumerated accounts as known to attackers, enforce strong/unique passwords, remove stale accounts, and monitor for AS-REQ enumeration bursts (event 4768/4771).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 88,
+          "proto": "tcp",
+          "service": "kerberos-sec",
+          "product": "Microsoft Windows Kerberos",
+          "version": null,
+          "verification": "confirmed",
+          "output": "administrator, guest, krbtgt, vagrant"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 88,
+          "proto": "tcp",
+          "service": "kerberos-sec",
+          "product": "Microsoft Windows Kerberos",
+          "version": null,
+          "verification": "confirmed",
+          "output": "administrator, guest, krbtgt, sql_svc, vagrant"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    },
+    {
+      "title": "Verified: RDP NTLM identity disclosure",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.rdp_ntlm_info",
+      "verification": "confirmed",
+      "remediation": "The RDP service discloses the AD domain, computer name and OS build via unauthenticated NTLM negotiation - largely inherent to the protocol. Restrict RDP exposure to trusted networks (VPN) and keep NLA enabled.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "[rdp-ntlm-info] Target_Name: SEVENKINGDOMS\n  NetBIOS_Domain_Name: SEVENKINGDOMS\n  NetBIOS_Computer_Name: KINGSLANDING\n  DNS_Domain_Name: sevenkingdoms.local\n  DNS_Computer_Name: kingslanding.sevenkingdoms.local\n  DNS_Tree_Name: sevenkingdoms.local\n  Product_Version: 10.0.17763\n  System_Time: 2026-12"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "[rdp-ntlm-info] Target_Name: NORTH\n  NetBIOS_Domain_Name: NORTH\n  NetBIOS_Computer_Name: WINTERFELL\n  DNS_Domain_Name: north.sevenkingdoms.local\n  DNS_Computer_Name: winterfell.north.sevenkingdoms.local\n  DNS_Tree_Name: sevenkingdoms.local\n  Product_Version: 10.0.17763\n  System_Time: 2026-12-11T07:5"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "[rdp-ntlm-info] Target_Name: NORTH\n  NetBIOS_Domain_Name: NORTH\n  NetBIOS_Computer_Name: CASTELBLACK\n  DNS_Domain_Name: north.sevenkingdoms.local\n  DNS_Computer_Name: castelblack.north.sevenkingdoms.local\n  DNS_Tree_Name: sevenkingdoms.local\n  Product_Version: 10.0.17763\n  System_Time: 2026-12-11T07"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 3389 --script rdp-ntlm-info -oX - 192.168.56.10",
+      "evidence_ref": "nse_check-rdp_ntlm_info-3389-003-20261211-075515",
+      "credentials": [
+        {
+          "account": "2026-12-11T07",
+          "secret": "5"
+        }
+      ]
+    },
+    {
+      "title": "Verified: RPC service enumeration (portmapper)",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.rpc_enum",
+      "verification": "confirmed",
+      "remediation": "The RPC portmapper (rpcbind/111) exposes the registered RPC services and their dynamically-assigned ports. Firewall port 111 and the RPC services (NFS, mountd, nlockmgr, \u2026) to trusted hosts and disable any that are unused.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 111,
+          "proto": "tcp",
+          "service": "rpcbind",
+          "product": null,
+          "version": "2",
+          "verification": "confirmed",
+          "output": "[rpcinfo] program version    port/proto  service\n  100000  2            111/tcp   rpcbind\n  100000  2            111/udp   rpcbind\n  100003  2,3,4       2049/tcp   nfs\n  100003  2,3,4       2049/udp   nfs\n  100005  1,2,3      40291/udp   mountd\n  100005  1,2,3      43475/tcp   mountd\n  100021  1,3,4"
+        }
+      ],
+      "command": "nmap -Pn -sT -p 111 --script rpcinfo -oX - 192.168.56.104",
+      "evidence_ref": "nse_check-rpc_enum-111-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: SMB OS / shares",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.smb_enum",
+      "verification": "confirmed",
+      "remediation": "Restrict anonymous SMB access; confirm shares are intended.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.104",
+          "port": 139,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "[smb-enum-shares] account_used: <blank>\n  \\\\192.168.56.104\\ADMIN$: \n    Type: STYPE_IPC\n    Comment: IPC Service (metasploitable server (Samba 3.0.20-Debian))\n    Users: 1\n    Max Users: <unlimited>\n    Path: C:\\tmp\n    Anonymous access: <none>\n  \\\\192.168.56.104\\IPC$: \n    Type: STYPE_IPC\n    Comme"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 445,
+          "proto": "tcp",
+          "service": "netbios-ssn",
+          "product": "Samba smbd",
+          "version": "3.X - 4.X",
+          "verification": "confirmed",
+          "output": "[smb-os-discovery] OS: Unix (Samba 3.0.20-Debian)\n  Computer name: metasploitable\n  NetBIOS computer name: \n  Domain name: localdomain\n  FQDN: metasploitable.localdomain\n  System time: 2026-12-11T02:57:12-05:00\n[smb-enum-shares] account_used: <blank>\n  \\\\192.168.56.104\\ADMIN$: \n    Type: STYPE_IPC\n "
+        }
+      ],
+      "command": "nmap -Pn -sT -p 139 --script smb-os-discovery,smb-enum-shares -oX - 192.168.56.10",
+      "evidence_ref": "nse_check-smb_enum-139-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Verified: TLS configuration (native)",
+      "severity": "low",
+      "category": "verified",
+      "rule_id": "check.tls_native",
+      "verification": "confirmed",
+      "remediation": "Renew/replace the certificate and disable deprecated TLS protocols (TLS 1.1 and older); use sslscan for a full cipher audit.",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 636,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - untrusted certificate (unknown issuer)"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 3269,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - untrusted certificate (unknown issuer)"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 636,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - untrusted certificate (unknown issuer)"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3269,
+          "proto": "tcp",
+          "service": "ldap",
+          "product": "Microsoft Windows Active Directory LDAP",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - untrusted certificate (unknown issuer)"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 3389,
+          "proto": "tcp",
+          "service": "ms-wbt-server",
+          "product": "Microsoft Terminal Services",
+          "version": null,
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "TLSv1.2 / ECDHE-RSA-AES256-GCM-SHA384 - self-signed certificate"
+        }
+      ],
+      "command": "(native-tls) 192.168.56.10:636",
+      "evidence_ref": "tls_native-tls_native-636-003-20261211-075515",
+      "credentials": []
+    },
+    {
+      "title": "Web server / technology version disclosed",
+      "severity": "low",
+      "category": "web",
+      "rule_id": "web.disclosure.version",
+      "verification": "partial",
+      "remediation": "Suppress version banners (ServerTokens Prod, remove X-Powered-By).",
+      "references": [],
+      "notes": [],
+      "affected": [
+        {
+          "host": "192.168.56.10",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "not_verified",
+          "output": "Microsoft-IIS/10.0 ASP.NET"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.10",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.11",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft IIS httpd",
+          "version": "10.0",
+          "verification": "confirmed",
+          "output": "Microsoft-IIS/10.0 ASP.NET"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5985,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 5986,
+          "proto": "tcp",
+          "service": "https",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "confirmed",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.22",
+          "port": 47001,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Microsoft HTTPAPI httpd",
+          "version": "2.0",
+          "verification": "not_verified",
+          "output": "Microsoft-HTTPAPI/2.0"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 80,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache httpd",
+          "version": "2.2.8",
+          "verification": "confirmed",
+          "output": "Apache/2.2.8 (Ubuntu) DAV/2 PHP/5.2.4-2ubuntu5.10"
+        },
+        {
+          "host": "192.168.56.104",
+          "port": 8180,
+          "proto": "tcp",
+          "service": "http",
+          "product": "Apache Tomcat/Coyote JSP engine",
+          "version": "1.1",
+          "verification": "not_verified",
+          "output": "Apache-Coyote/1.1"
+        }
+      ],
+      "command": "nmap -sT -sV --version-all -T4 -sU -p T:1-65535,U:53,67,69,123,137,138,161,162,500,514,520,623,1434,1900,4500,5353,5060,11211 --host-timeout 900s --stats-every 2s -oX - -iL out/engagement/20261211-074445-engagement-a6f2/evidence/nmap_service_enum/targets-001-20261211-074445.txt",
+      "evidence_ref": "nmap_service_enum-001-20261211-074445",
+      "credentials": []
+    }
+  ],
+  "identity": {
+    "domains": [
+      {
+        "domain": "north.sevenkingdoms.local",
+        "forest_root": "sevenkingdoms.local",
+        "functional_level": "2016 or later",
+        "dcs": [
+          "winterfell.north.sevenkingdoms.local"
+        ],
+        "naming_contexts": [
+          "CN=Configuration,DC=sevenkingdoms,DC=local",
+          "CN=Schema,CN=Configuration,DC=sevenkingdoms,DC=local",
+          "DC=DomainDnsZones,DC=north,DC=sevenkingdoms,DC=local",
+          "DC=ForestDnsZones,DC=sevenkingdoms,DC=local",
+          "DC=north,DC=sevenkingdoms,DC=local"
+        ]
+      },
+      {
+        "domain": "sevenkingdoms.local",
+        "forest_root": "sevenkingdoms.local",
+        "functional_level": "2016 or later",
+        "dcs": [
+          "kingslanding.sevenkingdoms.local"
+        ],
+        "naming_contexts": [
+          "CN=Configuration,DC=sevenkingdoms,DC=local",
+          "CN=Schema,CN=Configuration,DC=sevenkingdoms,DC=local",
+          "DC=DomainDnsZones,DC=sevenkingdoms,DC=local",
+          "DC=ForestDnsZones,DC=sevenkingdoms,DC=local",
+          "DC=sevenkingdoms,DC=local"
+        ]
+      },
+      {
+        "domain": "workgroup",
+        "forest_root": "",
+        "functional_level": "",
+        "dcs": [],
+        "naming_contexts": []
+      }
+    ],
+    "accounts": [
+      {
+        "username": "administrator",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x1f4",
+        "flags": [
+          "admin"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "arya.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1110",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "brandon.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1115",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "catelyn.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x458",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "eddard.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x457",
+        "flags": [
+          "admin"
+        ],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "guest",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "501",
+        "flags": [
+          "disabled"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "hodor",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1117",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "jeor.mormont",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1120",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "jon.snow",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1118",
+        "flags": [
+          "kerberoastable"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux",
+          "kerberoast"
+        ]
+      },
+      {
+        "username": "krbtgt",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x1f6",
+        "flags": [
+          "disabled"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "rickon.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1116",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "robb.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x459",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "samwell.tarly",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1119",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "sansa.stark",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1114",
+        "flags": [
+          "kerberoastable"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux",
+          "kerberoast"
+        ]
+      },
+      {
+        "username": "sql_svc",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "1121",
+        "flags": [
+          "kerberoastable"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "enum4linux",
+          "kerberoast",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "vagrant",
+        "domain": "north.sevenkingdoms.local",
+        "rid": "0x3e8",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "administrator",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x1f4",
+        "flags": [
+          "admin"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "cersei.lannister",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45a",
+        "flags": [
+          "admin"
+        ],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "guest",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x1f5",
+        "flags": [
+          "disabled"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "jaime.lannister",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x459",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "joffrey.baratheon",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45d",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "krbtgt",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x1f6",
+        "flags": [
+          "disabled"
+        ],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "lord.varys",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x461",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "maester.pycelle",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x462",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "petyer.baelish",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x460",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "renly.baratheon",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45e",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "robert.baratheon",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45c",
+        "flags": [
+          "admin"
+        ],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "stannis.baratheon",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45f",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "tyron.lannister",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x45b",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "tywin.lannister",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x458",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum"
+        ]
+      },
+      {
+        "username": "vagrant",
+        "domain": "sevenkingdoms.local",
+        "rid": "0x3e8",
+        "flags": [],
+        "sources": [
+          "ad_authed_enum",
+          "kerberos_userenum"
+        ]
+      },
+      {
+        "username": "backup",
+        "domain": "workgroup",
+        "rid": "1068",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "bin",
+        "domain": "workgroup",
+        "rid": "1004",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "bind",
+        "domain": "workgroup",
+        "rid": "1210",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "daemon",
+        "domain": "workgroup",
+        "rid": "1002",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "dhcp",
+        "domain": "workgroup",
+        "rid": "1202",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "distccd",
+        "domain": "workgroup",
+        "rid": "1222",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "ftp",
+        "domain": "workgroup",
+        "rid": "1214",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "games",
+        "domain": "workgroup",
+        "rid": "1010",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "gnats",
+        "domain": "workgroup",
+        "rid": "1082",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "irc",
+        "domain": "workgroup",
+        "rid": "1078",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "klog",
+        "domain": "workgroup",
+        "rid": "1206",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "libuuid",
+        "domain": "workgroup",
+        "rid": "1200",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "list",
+        "domain": "workgroup",
+        "rid": "1076",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "lp",
+        "domain": "workgroup",
+        "rid": "1014",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "mail",
+        "domain": "workgroup",
+        "rid": "1016",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "man",
+        "domain": "workgroup",
+        "rid": "1012",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "msfadmin",
+        "domain": "workgroup",
+        "rid": "3000",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "mysql",
+        "domain": "workgroup",
+        "rid": "1218",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "news",
+        "domain": "workgroup",
+        "rid": "1018",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "nobody",
+        "domain": "workgroup",
+        "rid": "501",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "postfix",
+        "domain": "workgroup",
+        "rid": "1212",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "postgres",
+        "domain": "workgroup",
+        "rid": "1216",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "proftpd",
+        "domain": "workgroup",
+        "rid": "1226",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "proxy",
+        "domain": "workgroup",
+        "rid": "1026",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "root",
+        "domain": "workgroup",
+        "rid": "1000",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "service",
+        "domain": "workgroup",
+        "rid": "3004",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "sshd",
+        "domain": "workgroup",
+        "rid": "1208",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "sync",
+        "domain": "workgroup",
+        "rid": "1008",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "sys",
+        "domain": "workgroup",
+        "rid": "1006",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "syslog",
+        "domain": "workgroup",
+        "rid": "1204",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "telnetd",
+        "domain": "workgroup",
+        "rid": "1224",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "tomcat55",
+        "domain": "workgroup",
+        "rid": "1220",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "user",
+        "domain": "workgroup",
+        "rid": "3002",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "uucp",
+        "domain": "workgroup",
+        "rid": "1020",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      },
+      {
+        "username": "www-data",
+        "domain": "workgroup",
+        "rid": "1066",
+        "flags": [],
+        "sources": [
+          "enum4linux"
+        ]
+      }
+    ],
+    "computers": [
+      {
+        "fqdn": "castelblack.north.sevenkingdoms.local",
+        "netbios": "CASTELBLACK",
+        "domain": "north.sevenkingdoms.local",
+        "os": "Windows build 10.0.17763",
+        "sources": [
+          "rdp_ntlm_info"
+        ]
+      },
+      {
+        "fqdn": "kingslanding.sevenkingdoms.local",
+        "netbios": "KINGSLANDING",
+        "domain": "sevenkingdoms.local",
+        "os": "Windows build 10.0.17763",
+        "sources": [
+          "rdp_ntlm_info"
+        ]
+      },
+      {
+        "fqdn": "winterfell.north.sevenkingdoms.local",
+        "netbios": "WINTERFELL",
+        "domain": "north.sevenkingdoms.local",
+        "os": "Windows build 10.0.17763",
+        "sources": [
+          "rdp_ntlm_info"
+        ]
+      }
+    ]
+  }
+}

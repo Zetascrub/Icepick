@@ -12,31 +12,45 @@ capture password hashes, and organise all the evidence for you.
 
 See [`Icepick_Design_v0.2.md`](Icepick_Design_v0.2.md) for the design.
 
+## Demo
+
+A full example run against a lab of known-vulnerable systems (GOAD-Light +
+Metasploitable 2) lives in [`examples/engagement/`](examples/engagement/): the
+redacted `share/` bundle IcePick writes on every run, including the HTML report,
+the structured `report.json`, and the Markdown summary. That run found 87 findings
+across 4 hosts and enumerated 66 accounts, with Kerberoastable SPNs, captured
+database hashes, and a reused domain credential.
+
+To record a terminal GIF of a live run (for the top of this README), run
+[`scripts/record-demo.sh`](scripts/record-demo.sh) against an authorised lab
+target; it captures the session with asciinema and renders it with agg, then
+refreshes the example bundle.
+
 ## What it does
 
 **Discover**
 - Nmap service enumeration with version detection over a target set.
 - Port coverage: `top-100` (default), an explicit spec (`22,80,8000-8100`),
-  `all` for a full 1–65535 sweep, and an opt-in `--udp` top-ports sweep.
+  `all` for a full 1-65535 sweep, and an opt-in `--udp` top-ports sweep.
 - Scope validated and resolved **before** anything runs; invalid or out-of-scope
   targets are rejected (fails closed). Bounded nmap argv, no shell interpolation.
 
 **Assess**
 - **Offline version→CVE matching** against a bundled, public-domain NVD catalog
-  (102k+ signatures) — no licence, no live API at match time. Distro-backport
+  (102k+ signatures) - no licence, no live API at match time. Distro-backport
   aware; matches are hints (`suspected`), not confirmations.
 - Hand-authored **exposure/hygiene rules** (cleartext services, exposed DBs,
-  dangerous services, EOL software) — consolidated one finding per issue across
+  dangerous services, EOL software) - consolidated one finding per issue across
   all affected hosts.
 
-**Verify (checks)** — unauthenticated vulnerability checks that gather real evidence:
+**Verify (checks)** - unauthenticated vulnerability checks that gather real evidence:
 - Anonymous FTP, SMB/NFS share enumeration (NSE + `enum4linux-ng` / `netexec`),
   MySQL/PostgreSQL empty or default credentials (with hash capture), SMTP user
   enumeration, DNS version/zone-transfer, TLS config, and more. Safe tier by
   default; `--confirm` enables active checks that trigger a backdoor/exploit to
   confirm it (vsftpd 2.3.4, UnrealIRCd, distcc, RMI, …).
 
-**Identify (accounts, credentials, hashes)** — map who and what, then capture secrets:
+**Identify (accounts, credentials, hashes)** - map who and what, then capture secrets:
 - An **Active Directory identity model** built from LDAP, NTLM, RPC and Kerberos:
   domains / forest / DCs, and accounts with flags (disabled, AS-REP-roastable,
   Kerberoastable, admin), much of it without any credentials.
@@ -49,7 +63,7 @@ See [`Icepick_Design_v0.2.md`](Icepick_Design_v0.2.md) for the design.
   are organised into `loot/` with ready-to-run **hashcat** commands. IcePick
   captures for offline cracking; it never cracks.
 
-**Web recon** — HTTP fingerprinting, security headers, dangerous methods, and a
+**Web recon** - HTTP fingerprinting, security headers, dangerous methods, and a
 **deep directory search** (curated high-signal paths merged with a SecLists
 wordlist) via nuclei / feroxbuster / ffuf / sqlmap / sslscan when installed.
 
@@ -66,7 +80,7 @@ wordlist) via nuclei / feroxbuster / ffuf / sqlmap / sslscan when installed.
   redacted docs) is one safe folder to hand to a third-party reporting tool:
   captured passwords are masked, full values stay in `assessment.json`.
 
-Tools that aren't installed are reported and skipped — never fatal (graceful
+Tools that aren't installed are reported and skipped - never fatal (graceful
 degradation for a Pi cyberdeck, Kali or Exegol).
 
 ## Install
@@ -75,7 +89,7 @@ The CLI command is always `icepick`; the PyPI distribution is `icepick-scanner`
 (the name `icepick` was taken).
 
 ```bash
-# Recommended — isolated, one-command install and update:
+# Recommended - isolated, one-command install and update:
 pipx install icepick-scanner
 pipx upgrade icepick-scanner
 
@@ -89,7 +103,7 @@ pip install icepick-scanner
 pip install -e ".[dev]"
 ```
 
-Requires **nmap**. The other tools are optional — a missing one only skips its
+Requires **nmap**. The other tools are optional - a missing one only skips its
 own check (`icepick doctor` shows what's available). For the full battery run
 inside **Exegol** or **Kali** (nuclei, feroxbuster/ffuf, sqlmap, sslscan,
 enum4linux-ng, netexec, smbclient, dig). Larger wordlists from **SecLists**
@@ -170,5 +184,5 @@ tool adapters and export. The Metasploitable integration test is skipped unless
 
 ## Licence
 
-MIT — see [`LICENSE`](LICENSE). The bundled NVD data is US-government public
+MIT - see [`LICENSE`](LICENSE). The bundled NVD data is US-government public
 domain. Third-party tools are invoked, not redistributed.

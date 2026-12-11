@@ -1,15 +1,15 @@
-# ICEPICK — Technical Design & Initial Build Plan
+# ICEPICK - Technical Design & Initial Build Plan
 **Status:** Working design baseline · **Version:** 0.2 draft · **Date:** 4 December 2026  
-**First planned release:** v0.1.0 — *First Contact*
+**First planned release:** v0.1.0 - *First Contact*
 
 > **Implementation note (updated 5 December 2026).** The codebase has advanced
-> past this draft through **v0.5 — _Live Wire_**. Delivered beyond First
+> past this draft through **v0.5 - _Live Wire_**. Delivered beyond First
 > Contact: explicit verification + rechecks (Ghost Protocol), observation
 > correlation and consolidated findings (Signal Noise), web reconnaissance
 > (Neon Mirage), and a service-check/tool-adapter layer plus offline version→CVE
 > matching from a bundled public-domain NVD catalog (Live Wire). The principles
 > in §2 and the evidence/scope model (§4) still govern; the roadmap table in §8
-> and the "deferred" list in §9 are retained as the historical plan — see the
+> and the "deferred" list in §9 are retained as the historical plan - see the
 > per-milestone notes added there.
 
 ## 1. Purpose
@@ -77,7 +77,7 @@ A versioned assessment configuration should specify:
 
 All interfaces use the same schema and validation. Scope validation must apply to generated commands and redirects/discovered hosts, not just the initial user input. No automatic expansion into out-of-scope assets.
 
-### 4.2 Module contract — initial proposal
+### 4.2 Module contract - initial proposal
 Every module declares:
 - `module_id`, `module_version`, supported `capabilities`
 - required executables/packages and compatible versions
@@ -119,8 +119,8 @@ At startup detect required tools and versions, show available/unavailable capabi
 
 ## 5. User experience
 **Two entry paths, one engine:**
-- `icepick` — interactive assessment wizard: name → scope → profile → review → run.
-- `icepick scan --config assessment.yaml` — scripted execution.
+- `icepick` - interactive assessment wizard: name → scope → profile → review → run.
+- `icepick scan --config assessment.yaml` - scripted execution.
 - Future: `icepick resume <id>`, `icepick findings <id>`, targeted rechecks.
 
 **Display philosophy:** Cyberpunk-inspired but readable. On PocketTerm, a compact single-screen dashboard showing current operation, progress, assets, services, issues and errors. On larger terminals, optional three-pane tmux arrangement:
@@ -152,11 +152,11 @@ Working theme: cyberpunk / sci-fi black-ops system coming online. Each milestone
 | v0.3.x | **Signal Noise** | Observation correlation, deduplication and finding consolidation | ✅ delivered |
 | v0.4.x | **Neon Mirage** | Initial web reconnaissance / Juice Shop | ✅ delivered |
 | v0.5.x | **Live Wire** | Service checks + external tool adapters (NSE, nuclei, feroxbuster/ffuf, sqlmap, sslscan, enum4linux-ng, dig); unauthenticated vuln checks; offline version→CVE via bundled NVD catalog; `scan --deep` aim-and-enumerate; full-port and opt-in UDP sweeps | ✅ delivered |
-| Later | To be decided | More capabilities, orchestration, integrations and refinement | — |
+| Later | To be decided | More capabilities, orchestration, integrations and refinement | - |
 
 Only *First Contact* is committed as the first target. Later codenames and ordering are illustrative. Startup may show an optional one-time mission briefing per release.
 
-## 9. First Contact — v0.1 acceptance criteria
+## 9. First Contact - v0.1 acceptance criteria
 A release is done when:
 1. Icepick starts inside Exegol and reports whether Nmap is installed.
 2. An operator can supply an explicit authorised Metasploitable lab target and scan profile.
@@ -177,21 +177,21 @@ A release is done when:
 > polished multi-pane UI.
 
 ## 10. Initial implementation steps
-**Step 1 — Review the previous Icepick baseline.** Link the old repository or upload its code/design. Inventory reusable components, dependencies, data models and known limitations. Do not rewrite blindly.
+**Step 1 - Review the previous Icepick baseline.** Link the old repository or upload its code/design. Inventory reusable components, dependencies, data models and known limitations. Do not rewrite blindly.
 
-**Step 2 — Freeze the first vertical slice.** Confirm v0.1 acceptance criteria, scope model, directory structure and minimal dependencies. Decide what to retain from the baseline.
+**Step 2 - Freeze the first vertical slice.** Confirm v0.1 acceptance criteria, scope model, directory structure and minimal dependencies. Decide what to retain from the baseline.
 
-**Step 3 — Create fixtures and tests.** Save representative Nmap XML (no client data). Implement parser tests, scope tests and evidence export tests.
+**Step 3 - Create fixtures and tests.** Save representative Nmap XML (no client data). Implement parser tests, scope tests and evidence export tests.
 
-**Step 4 — Implement the core engine.** Versioned config, target validation, assessment IDs, execution records, cancellation, event stream and file-backed workspace.
+**Step 4 - Implement the core engine.** Versioned config, target validation, assessment IDs, execution records, cancellation, event stream and file-backed workspace.
 
-**Step 5 — Implement Nmap adapter.** Detect binary/version, build safe argv, invoke with bounded runtime, capture XML/logs, parse observations and handle partial failures.
+**Step 5 - Implement Nmap adapter.** Detect binary/version, build safe argv, invoke with bounded runtime, capture XML/logs, parse observations and handle partial failures.
 
-**Step 6 — Implement first interface.** CLI path plus a simple readable terminal dashboard. Add interactive wizard only as much as necessary to satisfy the agreed release scope.
+**Step 6 - Implement first interface.** CLI path plus a simple readable terminal dashboard. Add interactive wizard only as much as necessary to satisfy the agreed release scope.
 
-**Step 7 — Test in Exegol.** Bind-mount source, validate connectivity to isolated Metasploitable, run end-to-end assessment, inspect outputs and fix defects.
+**Step 7 - Test in Exegol.** Bind-mount source, validate connectivity to isolated Metasploitable, run end-to-end assessment, inspect outputs and fix defects.
 
-**Step 8 — Tag First Contact.** Publish a short mission briefing, release notes, known limitations and setup instructions; never include private evidence.
+**Step 8 - Tag First Contact.** Publish a short mission briefing, release notes, known limitations and setup instructions; never include private evidence.
 
 ## 11. Decisions to revisit after baseline review
 - Python package layout and dependency choices; reuse existing code where sound
