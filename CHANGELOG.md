@@ -3,6 +3,13 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.11.1] - "Searchlight" - 2026-12-12
+
+### Fixed
+- Package metadata: the PyPI project-page Homepage and Repository links now point
+  at the public Zetascrub/Icepick repo. The 0.11.0 artifact shipped with links to
+  the private development repo; the installed package was unaffected.
+
 ## [0.11.0] - "Searchlight" - 2026-12-11
 
 **Theme: Searchlight.** Light up the Active Directory attack surface, read-only, and
