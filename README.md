@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.11.1 - _Searchlight_**
+> **v0.12.0 - _Lighthouse_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible
@@ -131,6 +131,7 @@ icepick web <id>                     # web recon only
 icepick check <id> --confirm         # service checks only
 icepick verify <id>                  # corroborate observations
 icepick recheck <id>                 # re-run and diff
+icepick campaign engagement.yaml     # run many targets (resumable); --status, --restart
 icepick findings <id>                # list consolidated findings
 icepick report <id> [<id> ...]       # (re)build the report, or combine assessments
 icepick import nvd                   # (re)build the offline CVE catalog
@@ -157,6 +158,53 @@ output_dir: runs
 limits:
   host_timeout: 900
   max_targets: 4096
+```
+
+### Campaigns (multi-target, resumable)
+
+A campaign runs the normal pipeline against several targets in turn, each
+producing its own assessment, and records progress so an interrupted run
+resumes where it stopped (re-run the same command; `--restart` forces a
+re-run, `--status` just shows progress). Targets may be a bare address or a
+mapping with per-target overrides; `defaults` apply to all.
+
+```yaml
+name: q4-external
+output_dir: runs/q4-external
+deep: true                 # run web recon + service checks per target
+defaults:
+  profile: safe
+  ports: top-1000
+targets:
+  - 192.168.56.10
+  - target: 192.168.56.22
+    name: sql-member
+    ports: all
+    profile: thorough
+```
+
+```bash
+icepick campaign q4-external.yaml            # run (or resume) the campaign
+icepick campaign q4-external.yaml --status   # show saved progress, run nothing
+icepick campaign q4-external.yaml --recheck  # re-scan + report what changed
+```
+
+Each target's output lands under the campaign `output_dir`; a `campaign.json`
+there tracks per-target status. A single target failing is recorded and does
+not stop the rest.
+
+`--recheck` is monitoring mode: it re-scans every target that has already run,
+diffs each against its last scan, and reports new, removed and changed services
+across the campaign (nothing changed is stated plainly). `--restart` instead
+wipes progress and scans everything fresh.
+
+For unattended monitoring, `--every` runs on a schedule: a baseline pass, then
+a recheck every interval, until Ctrl-C. Run it under `nohup`, `systemd` or
+`screen`:
+
+```bash
+nohup icepick campaign q4-external.yaml --every 6h > campaign.log 2>&1 &
+icepick campaign q4-external.yaml --every 30m --max-runs 48   # bounded run
 ```
 
 Output lands in `runs/<assessment_id>/`: `config.yaml`, `assessment.json`,

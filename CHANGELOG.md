@@ -3,6 +3,29 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.12.0] - "Lighthouse" - 2026-12-13
+
+**Theme: Lighthouse.** Autonomy and campaigns - run repeat, multi-target
+engagements unattended and resume where an interrupted run stopped.
+
+### Added
+- `icepick campaign <file.yaml>`: run the normal assessment pipeline against
+  several targets in turn, each producing its own assessment under the campaign
+  directory. Targets may be a bare address or a mapping with per-target
+  overrides; a `defaults` block applies to all. Campaign-wide `deep`/`confirm`/
+  `web`/`gentle` flags and a `creds_file` are honoured.
+- Resumable campaigns: progress is persisted to `campaign.json` after each
+  target, so re-running the command skips targets already finished and retries
+  failed ones. `--restart` forces a full re-run; `--status` shows progress and
+  runs nothing. A single target failing is recorded and does not stop the rest.
+- Campaign monitoring (`icepick campaign <file> --recheck`): re-scan every
+  target that has already run, diff each against its last scan, and report the
+  new, removed and changed services across the campaign (an unchanged campaign
+  says so). Reuses the existing single-assessment recheck/diff machinery.
+- Campaign scheduling (`icepick campaign <file> --every 6h [--max-runs N]`):
+  run a baseline pass, then a recheck every interval, unattended until Ctrl-C.
+  Intended to run under nohup/systemd/screen (quiet output lands clean in logs).
+
 ## [0.11.1] - "Searchlight" - 2026-12-12
 
 ### Fixed

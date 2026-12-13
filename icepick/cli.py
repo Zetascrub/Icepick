@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import sys
 import threading
@@ -46,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_scan(args, enumerate_all=True)
     if args.command == "doctor":
         return _cmd_doctor(fix=getattr(args, "fix", False))
+    if args.command == "campaign":
+        return _cmd_campaign(args)
     if args.command == "recheck":
         return _cmd_recheck(args)
     if args.command == "verify":
@@ -143,6 +146,23 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
                    help="inline credential (repeatable); secret is visible in shell "
                         "history/ps - prefer --creds-file")
+
+    cp = sub.add_parser("campaign",
+                        help="run a multi-target campaign (resumable) from a YAML file")
+    cp.add_argument("file", help="campaign YAML file")
+    cp.add_argument("--restart", action="store_true",
+                    help="ignore saved progress and re-run every target")
+    cp.add_argument("--recheck", action="store_true",
+                    help="re-scan already-run targets and report what changed "
+                         "since the last run (monitoring mode)")
+    cp.add_argument("--every", default=None, metavar="INTERVAL",
+                    help="run on a schedule: baseline pass, then recheck every "
+                         "INTERVAL (e.g. 30m, 6h, 1d). Runs until Ctrl-C; meant "
+                         "to run unattended under nohup/systemd.")
+    cp.add_argument("--max-runs", type=int, default=0,
+                    help="with --every, stop after this many passes (0 = forever)")
+    cp.add_argument("--status", action="store_true",
+                    help="show saved progress and exit without running")
 
     r = sub.add_parser("recheck", help="re-run a saved assessment and diff it")
     r.add_argument("assessment", help="assessment id or directory")
@@ -643,6 +663,154 @@ def _cmd_recheck(args) -> int:
         console.print(f"[red]Error:[/red] {box['error']}")
         return 1
     _render_show(box["view"])
+    return 0
+
+
+def _campaign_emit(ev: dict) -> None:
+    t = ev.get("type")
+    tag = f"[dim][{ev.get('index')}/{ev.get('total')}][/dim]"
+    if t == "campaign_target_start":
+        console.print(f"{tag} scanning [bold]{ev['key']}[/bold] ...")
+    elif t == "campaign_skip":
+        console.print(f"{tag} [dim]skip {ev['key']} ({ev['status']})[/dim]")
+    elif t == "campaign_target_done":
+        colour = "green" if ev["status"] in ("completed", "partial") else "yellow"
+        console.print(f"    [{colour}]{ev['key']} -> {ev['status']}[/{colour}]")
+    elif t == "campaign_target_error":
+        console.print(f"    [red]{ev['key']}: {ev['error']}[/red]")
+    elif t == "campaign_cancelled":
+        console.print(f"[yellow]Campaign cancelled ({ev['done']}/{ev['total']} done).[/yellow]")
+
+
+def _render_campaign_summary(summary: dict) -> None:
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(summary["counts"].items()))
+    console.print(f"\n[bold]Campaign '{summary['name']}'[/bold]: "
+                  f"{summary['total']} target(s) - {counts or 'nothing run'}")
+    for key, st in summary["targets"].items():
+        aid = st.get("assessment_id") or "-"
+        console.print(f"  [dim]{st.get('status','pending'):<10}[/dim] {key}  [dim]{aid}[/dim]")
+    console.print(f"[dim]Reports under {summary['output_dir']}/ - "
+                  f"`icepick findings <id>` for detail.[/dim]")
+
+
+def _render_campaign_changes(diff: dict) -> None:
+    from icepick.campaign import campaign_alerts
+    t = diff["totals"]
+    if not (t["added"] or t["removed"] or t["changed"]):
+        console.print("[green]No changes since the last run.[/green]")
+        return
+    console.print(f"\n[bold yellow]Changes since last run[/bold yellow]: "
+                  f"+{t['added']} new, -{t['removed']} gone, ~{t['changed']} changed")
+    for line in campaign_alerts(diff):
+        console.print(f"  [yellow]![/yellow] {line}")
+
+
+def _cmd_campaign(args) -> int:
+    from icepick.campaign import (
+        Campaign,
+        campaign_diff,
+        load_state,
+        run_campaign,
+        summarize,
+    )
+    try:
+        campaign = Campaign.from_yaml(args.file)
+    except (ConfigError, ScopeError) as exc:
+        console.print(f"[red]Campaign error:[/red] {exc}")
+        return 2
+
+    if args.restart and args.recheck:
+        console.print("[red]Choose one of --restart or --recheck, not both.[/red]")
+        return 2
+    if args.every and args.recheck:
+        console.print("[red]--every already rechecks after the first pass; drop --recheck.[/red]")
+        return 2
+    mode = "restart" if args.restart else ("recheck" if args.recheck else "resume")
+
+    interval = None
+    if args.every:
+        from icepick.campaign import parse_duration
+        try:
+            interval = parse_duration(args.every)
+        except ConfigError as exc:
+            console.print(f"[red]{exc}[/red]")
+            return 2
+
+    if args.status:
+        _render_campaign_summary(summarize(campaign, load_state(campaign.output_dir)))
+        return 0
+
+    # Fail closed: every target's scope/policy is validated before anything runs.
+    try:
+        for t in campaign.targets:
+            t.config.validate()
+    except (ConfigError, ScopeError) as exc:
+        console.print(f"[red]Campaign error ({exc}).[/red]")
+        return 2
+
+    from icepick.credentials import load_credentials
+    try:
+        creds, warnings = load_credentials(campaign.creds_file, None)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Credential error:[/red] {exc}")
+        return 2
+    for w in dict.fromkeys(warnings):
+        console.print(f"[yellow]warn[/yellow] {w}")
+
+    cancel = threading.Event()
+
+    def runner(target, prev) -> dict:
+        # Monitoring: re-scan the target's existing assessment and diff it.
+        if mode == "recheck" and prev and prev.get("assessment_id"):
+            view = run_recheck(prev["assessment_id"], runs_dir=campaign.output_dir,
+                               cancel=cancel)
+            return {"assessment_id": prev["assessment_id"],
+                    "status": view.get("status", "completed"),
+                    "diff": view.get("latest_diff")}
+        assessment = run_assessment(target.config, cancel=cancel)
+        if (campaign.deep or campaign.web) and assessment.status in ("completed", "partial"):
+            run_deep(assessment.output_dir, web=(campaign.web or campaign.deep),
+                     do_checks=campaign.deep, confirm=campaign.confirm,
+                     gentle=campaign.gentle, credentials=creds, cancel=cancel)
+        return {"assessment_id": assessment.id, "status": assessment.status}
+
+    def one_pass() -> dict:
+        summary = run_campaign(campaign, runner, mode=mode,
+                               emit=_campaign_emit, cancel=cancel)
+        _render_campaign_summary(summary)
+        if mode == "recheck":
+            _render_campaign_changes(campaign_diff(campaign, summary["targets"]))
+        return summary
+
+    if interval is None:
+        try:
+            summary = one_pass()
+        except KeyboardInterrupt:
+            cancel.set()
+            console.print("\n[yellow]Campaign interrupted; progress saved - "
+                          "re-run to resume.[/yellow]")
+            return 130
+        return 1 if summary["counts"].get("failed") else 0
+
+    # Scheduled: first pass establishes the baseline, then recheck every interval.
+    # Meant to run unattended (nohup/systemd/screen); Ctrl-C stops cleanly.
+    run_no = 0
+    try:
+        while True:
+            run_no += 1
+            if run_no > 1:
+                mode = "recheck"
+            stamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            console.print(f"\n[bold]== campaign run #{run_no} ({mode}) {stamp} ==[/bold]")
+            one_pass()
+            if args.max_runs and run_no >= args.max_runs:
+                break
+            console.print(f"[dim]next run in {args.every} (Ctrl-C to stop)[/dim]")
+            if cancel.wait(interval):
+                break
+    except KeyboardInterrupt:
+        cancel.set()
+        console.print("\n[yellow]Scheduler stopped; progress saved.[/yellow]")
     return 0
 
 
