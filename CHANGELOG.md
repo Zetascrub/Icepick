@@ -3,6 +3,26 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.13.0] - "Beacon" - 2026-12-14
+
+**Theme: Beacon.** Turn a pile of per-target findings into a ranked "look here
+first" list across the whole estate.
+
+### Added
+- Campaign-level estate correlation: a campaign run (and `--recheck`) now ends
+  by pooling every target's open observations and running the existing finding
+  engine over the union, so an issue that spans hosts across several targets
+  consolidates into one estate finding instead of sitting in per-target silos.
+  CVE and credential-reuse correlation see the whole estate at once.
+- Triage ranking: each estate finding gets a 0-100 priority and a tier
+  (`act-now` / `investigate` / `note`) from its severity, whether it was
+  actually confirmed, and how many hosts it reaches - with the reasons stated
+  (the score is a triage aid, not a CVSS replacement). Written to
+  `estate.json` in the campaign directory and summarised at the end of a run.
+- Estate-wide identity: the AD identity model (domains, accounts, computers) is
+  consolidated across every target in the campaign, not siloed per assessment,
+  and included in `estate.json`.
+
 ## [0.12.0] - "Lighthouse" - 2026-12-13
 
 **Theme: Lighthouse.** Autonomy and campaigns - run repeat, multi-target

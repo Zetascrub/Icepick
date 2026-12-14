@@ -705,6 +705,32 @@ def _render_campaign_changes(diff: dict) -> None:
         console.print(f"  [yellow]![/yellow] {line}")
 
 
+_TIER_STYLE = {"act_now": ("red", "ACT NOW"), "investigate": ("yellow", "INVESTIGATE"),
+               "note": ("dim", "note")}
+
+
+def _render_estate(estate: dict) -> None:
+    t = estate["tiers"]
+    console.print(f"\n[bold]Estate '{estate['name']}'[/bold]: {estate['finding_count']} "
+                  f"finding(s) over {estate['host_count']} host(s) in "
+                  f"{estate['target_count']} target(s) - "
+                  f"[red]{t['act_now']} act-now[/red], "
+                  f"[yellow]{t['investigate']} investigate[/yellow], {t['note']} note")
+    for f in estate["findings"][:10]:
+        colour, label = _TIER_STYLE.get(f["tier"], ("dim", f["tier"]))
+        hosts = f.get("affected_count", 0)
+        console.print(f"  [{colour}]{label:<11}[/{colour}] [bold]{f['priority']:>3}[/bold] "
+                      f"{f['title']} [dim]({hosts} host(s): "
+                      f"{'; '.join(f['priority_reasons'])})[/dim]")
+    if estate["finding_count"] > 10:
+        console.print(f"  [dim]... and {estate['finding_count'] - 10} more in estate.json[/dim]")
+    ident = estate.get("identity") or {}
+    if ident.get("domains") or ident.get("accounts"):
+        console.print(f"  [dim]identity: {len(ident.get('domains', []))} domain(s), "
+                      f"{len(ident.get('accounts', []))} account(s), "
+                      f"{len(ident.get('computers', []))} computer(s) across the estate[/dim]")
+
+
 def _cmd_campaign(args) -> int:
     from icepick.campaign import (
         Campaign,
@@ -713,6 +739,7 @@ def _cmd_campaign(args) -> int:
         run_campaign,
         summarize,
     )
+    from icepick.estate import build_estate, load_target_views, write_estate
     try:
         campaign = Campaign.from_yaml(args.file)
     except (ConfigError, ScopeError) as exc:
@@ -780,6 +807,11 @@ def _cmd_campaign(args) -> int:
         _render_campaign_summary(summary)
         if mode == "recheck":
             _render_campaign_changes(campaign_diff(campaign, summary["targets"]))
+        views = load_target_views(campaign.output_dir, {"targets": summary["targets"]})
+        if views:
+            estate = build_estate(campaign.name, views)
+            write_estate(campaign.output_dir, estate)
+            _render_estate(estate)
         return summary
 
     if interval is None:

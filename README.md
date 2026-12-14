@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.12.0 - _Lighthouse_**
+> **v0.13.0 - _Beacon_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible
@@ -192,6 +192,16 @@ icepick campaign q4-external.yaml --recheck  # re-scan + report what changed
 Each target's output lands under the campaign `output_dir`; a `campaign.json`
 there tracks per-target status. A single target failing is recorded and does
 not stop the rest.
+
+At the end of every pass the campaign writes an estate report (`estate.json`
+in the campaign directory) and prints a summary. Rather than leaving findings
+siloed per target, it pools every target's results and correlates across the
+whole estate: an issue that spans hosts in several targets becomes one finding,
+and the AD identity model (domains, accounts, computers) is consolidated across
+all targets. Each finding is ranked for triage with a 0-100 priority and a tier
+(act-now / investigate / note) from its severity, whether it was actually
+confirmed, and how many hosts it reaches - with the reasons stated. The score
+is a triage aid, not a CVSS replacement.
 
 `--recheck` is monitoring mode: it re-scans every target that has already run,
 diffs each against its last scan, and reports new, removed and changed services
