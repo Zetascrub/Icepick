@@ -170,12 +170,29 @@ present. A redistributable NVD catalog ships inside the package
 
 ## Use
 
+**Start here.** Run `icepick` with no arguments for an interactive wizard, or pick
+a depth preset with `--level`:
+
+```bash
+icepick                              # interactive wizard (asks "how thorough?" + targets)
+
+# One word sets ports + profile + how deep to go (explicit flags still override):
+icepick enumerate --target 192.168.56.104 --level quick       # top-1000 ports, scan + safe checks
+icepick enumerate --target 192.168.56.104 --level standard    # all TCP ports, full enumeration (safe)
+icepick enumerate --target 192.168.56.104 --level complete    # + UDP + active --confirm checks (lab only)
+
+icepick enumerate --target 192.168.56.104 --level standard --dry-run   # print the plan, don't scan
+```
+
+Every run prints a one-line **plan** of what it will do and ends with the top
+findings plus the path to the HTML report and the exact follow-up commands.
+
 ```bash
 icepick doctor                       # report tool availability
 icepick doctor --fix                 # print install commands for missing tools
 
-# Aim-and-enumerate: scan, then auto-launch per-service deep enumeration
-# (web recon + service checks) in one go
+# Aim-and-enumerate without a preset: scan, then auto-launch per-service deep
+# enumeration (web recon + service checks) in one go
 icepick enumerate --target 192.168.56.104 --name lab
 icepick enumerate --target 192.168.56.104 --name lab --confirm   # + active checks
 icepick scan --target 192.168.56.104 --name lab --deep           # equivalent
