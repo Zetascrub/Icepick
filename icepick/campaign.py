@@ -62,6 +62,9 @@ class Campaign:
     confirm: bool = False
     web: bool = False
     gentle: bool = False
+    crack: bool = True
+    crack_wordlist: str | None = None
+    crack_timeout: int = 300
     creds_file: str | None = None
 
     @classmethod
@@ -94,6 +97,9 @@ class Campaign:
             confirm=bool(data.get("confirm", False)),
             web=bool(data.get("web", False)),
             gentle=bool(data.get("gentle", False)),
+            crack=bool(data.get("crack", True)),
+            crack_wordlist=str(data["crack_wordlist"]) if data.get("crack_wordlist") else None,
+            crack_timeout=int(data.get("crack_timeout", 300)),
             creds_file=str(data["creds_file"]) if data.get("creds_file") else None,
         )
 

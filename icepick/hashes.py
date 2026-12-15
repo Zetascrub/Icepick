@@ -33,8 +33,12 @@ MODES: dict[str, tuple[int, str]] = {
     "netntlmv1": (5500, "NetNTLMv1"),
     "dcc2": (2100, "Domain Cached Credentials 2 (mscash2)"),
     "mysql": (300, "MySQL 4.1+ (SHA1, '*' prefix stripped)"),
-    "postgres": (12, "PostgreSQL MD5 (md5<hash>:user)"),
+    "postgres": (12, "PostgreSQL MD5 (<hash>:user, no 'md5' prefix)"),
 }
+
+# Kinds stored as 'user:hash' (user kept so a crack maps to an account); hashcat needs
+# --username to skip that column.
+_USERNAME_KINDS = {"mysql"}
 
 
 def _write_readme(hdir: Path) -> None:
@@ -45,8 +49,9 @@ def _write_readme(hdir: Path) -> None:
         kind = f.stem.rsplit("_", 1)[0]
         mode, desc = MODES.get(kind, (0, "unknown"))
         n = sum(1 for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip())
+        uflag = "--username " if kind in _USERNAME_KINDS else ""
         lines.append(f"## {f.name}  ({n} hash(es)) - {desc}")
-        lines.append(f"    hashcat -m {mode} {f.name} /usr/share/wordlists/rockyou.txt")
+        lines.append(f"    hashcat -m {mode} {uflag}{f.name} /usr/share/wordlists/rockyou.txt")
         lines.append("")
     (hdir / "README.md").write_text("\n".join(lines), encoding="utf-8")
 

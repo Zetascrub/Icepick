@@ -558,6 +558,10 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "sslscan": ("medium", "Disable weak TLS protocols/ciphers; fix certificate issues."),
     "default_creds": ("critical", "Change the default/weak service account password "
                       "immediately and restrict the service to trusted networks."),
+    "cracked_credential": ("critical", "This account's password was recovered by "
+                           "offline cracking of a captured hash, so it is weak and now "
+                           "known - reset it to a long unique passphrase, and prefer a "
+                           "(g)MSA for service accounts to remove the crackable secret."),
 }
 _CHECK_DEFAULT = ("medium", "Review and remediate.")
 

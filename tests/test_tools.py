@@ -506,5 +506,5 @@ def test_postgres_hashes_emits_hashcat_m12(monkeypatch):
     monkeypatch.setattr(tools, "_run",
                         lambda *a, **k: ("md5deadbeef:postgres\nscram:alice\n", "", 0))
     r = tools.postgres_hashes("10.0.0.1")
-    assert r["hashes"] == ["md5deadbeef:postgres"]   # md5<hash>:user; scram skipped
+    assert r["hashes"] == ["deadbeef:postgres"]   # <hash>:user (md5 prefix stripped); scram skipped
     assert r["users"] == ["postgres"]

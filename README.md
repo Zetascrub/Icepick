@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.13.0 - _Beacon_**
+> **v0.14.0 - _Lantern_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible
@@ -20,6 +20,66 @@ redacted `share/` bundle IcePick writes on every run, including the HTML report,
 the structured `report.json`, and the Markdown summary. That run found 87 findings
 across 4 hosts and enumerated 66 accounts, with Kerberoastable SPNs, captured
 database hashes, and a reused domain credential.
+
+## Example run
+
+One unauthenticated command, no credentials supplied, pointed at a lab domain
+(the GOAD-Light Active Directory lab here):
+
+```bash
+icepick enumerate --name goad --level standard --web \
+  --target 192.168.56.10 --target 192.168.56.11 --target 192.168.56.22
+```
+
+IcePick drives the whole engagement itself: it enumerates, captures hashes,
+cracks what it can offline, and feeds every recovered credential straight back
+into authenticated enumeration, with no operator step between the stages.
+
+```text
+[phase] Enumerating services on 3 target(s)
+[phase] web recon
+[phase] service checks
+[phase] SMB share spider
+[phase] kerberos AS-REQ probe (69 principals)
+[phase] crack (1 credential(s) recovered)          # an AS-REP hash -> password
+[warn]  escalating: 1 credential(s) discovered this run will be reused
+[phase] AD authed enum (3 host(s))
+[phase] SMB authed enum (3 host(s))
+[phase] kerberoast (GetUserSPNs)                    # captures service-account TGS
+[phase] crack (2 credential(s) recovered)          # a Kerberoast TGS also cracked
+[phase] re-enumerating with newly cracked credentials
+[phase] AD authed enum (3 host(s))
+[phase] SMB authed enum (3 host(s))
+[phase] kerberoast (GetUserSPNs)
+[phase] crack (2 credential(s) recovered)          # nothing new -> converged
+```
+
+The run starts with zero credentials. The Kerberos probe is seeded with the
+usernames found during enumeration, so AS-REP-roastable accounts surface on
+their own; one AS-REP hash cracks against the wordlist and becomes a live
+credential. That credential unlocks authenticated AD / SMB enumeration and
+Kerberoasting, which captures service-account tickets - and because those
+tickets are fresh loot, the crack-and-reuse wave repeats until a pass recovers
+nothing new.
+
+The result, from a standing start of no credentials: 30 findings across 3 hosts
+and 34 accounts enumerated, including a cracked domain credential, Kerberoastable
+SPNs, AD delegation exposure and ADCS ESC-prone certificate templates.
+
+```text
+[CRITICAL] Credential(s) recovered by offline cracking: north\brandon.stark, north\jon.snow
+[HIGH]     AD delegation exposure: 3 account(s)
+[HIGH]     AS-REP-roastable account(s): brandon.stark
+[HIGH]     Kerberoastable SPN account(s): sansa.stark, jon.snow, sql_svc
+[HIGH]     Credential reuse: north\brandon.stark authenticates to 3 SMB hosts
+[HIGH]     Certificate template(s) with ESC-prone configuration: 2
+...
+```
+
+Cracking uses hashcat and a wordlist when both are present, and degrades to hash
+capture only when they are not; pass `--no-crack` to turn it off. Recovered
+passwords live in `loot/`, are masked in the shareable `share/` bundle, and are
+never printed to the console or written to `assessment.json`.
 
 ## What it does
 
@@ -54,9 +114,11 @@ database hashes, and a reused domain credential.
   or logs): **Kerberoasting**, authenticated SMB / RPC / LDAP enumeration, an **LDAP
   secret sweep** (passwords in AD attributes + LAPS), and **credential-reuse**
   detection across hosts (single known cred, never spraying).
-- Captured hashes (Kerberos, NetNTLM, MySQL/PostgreSQL) and recovered credentials
-  are organised into `loot/` with ready-to-run **hashcat** commands. IcePick
-  captures for offline cracking; it never cracks.
+- Captured hashes (Kerberos, NetNTLM, MySQL/PostgreSQL) are organised into
+  `loot/` with ready-to-run **hashcat** commands. When hashcat and a wordlist are
+  available IcePick also **cracks them offline and reuses any recovered credential
+  automatically** for deeper authenticated enumeration (see [Example run](#example-run));
+  `--no-crack` disables it, leaving capture-only.
 
 **Web recon** - HTTP fingerprinting, security headers, dangerous methods, and a
 **deep directory search** (curated high-signal paths merged with a SecLists

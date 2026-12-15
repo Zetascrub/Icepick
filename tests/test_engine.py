@@ -232,6 +232,24 @@ def test_run_db_loot_enumerates_on_confirmed_weak_creds(tmp_path, stub_registry,
     assert f and f[0]["verification"] == "confirmed" and "dvwa" in f[0]["title"]
 
 
+def test_run_db_loot_fires_without_a_confirmed_nse_check(tmp_path, stub_registry, monkeypatch):
+    """Gap fix: a DB service is looted on sight via the direct default-cred login, even
+    when the NSE default-cred check never confirmed (pgsql-brute does not confirm against
+    old PostgreSQL even when the default login works)."""
+    from icepick import tools
+    a = run_assessment(_cfg(tmp_path))
+    monkeypatch.setattr("shutil.which", lambda x: f"/usr/bin/{x}")
+    monkeypatch.setattr(tools, "mysql_databases", lambda host, port=3306, timeout=20: {
+        "dbs": ["dvwa"], "argv": ["mysql"], "raw": "x",
+        "started_at": "t0", "ended_at": "t1", "exit_code": 0})
+    monkeypatch.setattr(tools, "mysql_hashes", lambda host, port=3306, timeout=20: {
+        "users": [], "hashes": [], "argv": ["mysql"], "raw": "",
+        "started_at": "t0", "ended_at": "t1", "exit_code": 0})
+    view = engine.run_db_loot(a.output_dir, str(tmp_path))   # nothing seeded as confirmed
+    f = [x for x in view["findings"] if x["rule_id"] == "check.mysql_databases"]
+    assert f and f[0]["verification"] == "confirmed" and "dvwa" in f[0]["title"]
+
+
 def test_http_candidate_skips_known_protocols():
     # ssh has its own NSE check -> never sniffed as a web candidate.
     assert not engine._http_candidate({"service": "ssh", "port": 22, "protocol": "tcp"})
@@ -301,3 +319,116 @@ def test_execute_check_job_preserves_structured_extras(tmp_path, stub_registry):
     # nuclei split and content-discovery path surfacing silently never fire.
     assert result["hits"][0]["template"] == "x"
     assert result["paths"][0]["url"].endswith("/certsrv")
+
+
+AD_FIXTURE = Path(__file__).parent / "fixtures" / "nmap_ad_dc.xml"
+
+
+class ADStub(StubModule):
+    """Discovery stub for an AD DC (Kerberos 88 + SMB 445)."""
+
+    def run(self, ctx: ModuleContext) -> ModuleResult:
+        result = parse_nmap_xml(AD_FIXTURE.read_text())
+        ex = Execution(id="nmap_service_enum-001", module=self.id, tool="nmap",
+                       tool_version="7.94", argv=["nmap", "stub"], started_at="t0",
+                       ended_at="t1", exit_code=0, status="completed")
+        return ModuleResult(result=result, executions=[ex], status="completed")
+
+
+def test_kerberos_userenum_feeds_back_discovered_accounts(tmp_path, monkeypatch):
+    """A username discovered earlier this run (e.g. by enum4linux) is AS-REP
+    probed too, not just the static shortlist (the feedback loop)."""
+    from icepick import kerberos
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", ADStub)
+    ADStub.PRESENT = True
+    a = run_assessment(_cfg(tmp_path, scope=Scope(targets=["10.0.0.10"])))
+    ws, store, _ = engine._load(a.output_dir, str(tmp_path))
+    kobs = next(o for o in store.select(None, None, open_only=True) if o["port"] == 88)
+    # Seed an identity fact as the earlier enum4linux stage would: a realm plus an
+    # account the bundled shortlist does not contain.
+    store.record_checks_run("002-seed", [(kobs["key"], {
+        "check_id": "enum4linux", "title": "SMB", "active": False,
+        "tool": "enum4linux-ng", "verdict": "confirmed", "output": "", "detail": [],
+        "execution_id": "seed",
+        "identity": {"domain": "example.local", "naming_contexts": [],
+                     "accounts": [{"username": "arya.stark", "domain": "example.local",
+                                   "rid": None, "flags": []}]}})], [], confirm=False)
+    store.save()
+    captured = {}
+
+    def fake_enum(host, realm, users, **kw):
+        captured["users"] = users
+        return []
+
+    monkeypatch.setattr(kerberos, "enumerate_users", fake_enum)
+    engine.run_kerberos_userenum(a.output_dir, str(tmp_path))
+    assert "arya.stark" in captured["users"]        # discovered account fed back
+    assert "administrator" in captured["users"]     # static shortlist still probed
+
+
+def test_run_crack_records_finding_without_an_ad_port(tmp_path, stub_registry, monkeypatch):
+    """A cracked DB credential still surfaces as a finding even with no 88/445 open: the
+    finding anchors to any open port (the metasploitable fixture has 3306, no AD ports)."""
+    from icepick import crack
+    from icepick.credentials import Credential, Credentials
+    a = run_assessment(_cfg(tmp_path))
+    monkeypatch.setattr(crack, "available", lambda: True)
+    monkeypatch.setattr(crack, "crack_loot", lambda *a, **k: [
+        Credential("*", "dbsvc", "trustno1", domain="", source="discovered:cracked_mysql")])
+    view = engine.run_crack(a.output_dir, str(tmp_path), into=Credentials())
+    f = [x for x in view["findings"] if x["rule_id"] == "check.cracked_credential"]
+    assert f and "dbsvc" in f[0]["title"]        # surfaced despite no AD port
+    assert "trustno1" not in json.dumps(view)     # secret never stored
+
+
+def test_run_crack_feeds_recovered_creds_into_set(tmp_path, monkeypatch):
+    """A cracked hash becomes a live credential the later authed stages reuse, and
+    surfaces as a finding - with no secret stored in the assessment."""
+    from icepick import crack
+    from icepick.credentials import Credential, Credentials
+    monkeypatch.setitem(engine.REGISTRY, "enumerate_services", ADStub)
+    ADStub.PRESENT = True
+    a = run_assessment(_cfg(tmp_path, scope=Scope(targets=["10.0.0.10"])))
+    monkeypatch.setattr(crack, "available", lambda: True)
+    monkeypatch.setattr(crack, "crack_loot", lambda *a, **k: [
+        Credential("*", "brandon.stark", "GoodPw1",
+                   domain="north.sevenkingdoms.local", source="discovered:cracked_krb5asrep")])
+    into = Credentials()
+    view = engine.run_crack(a.output_dir, str(tmp_path), into=into)
+    assert [c.username for c in into.items] == ["brandon.stark"]   # fed into reuse set
+    f = [x for x in view["findings"] if x["rule_id"] == "check.cracked_credential"]
+    assert f and "brandon.stark" in f[0]["title"]
+    # The secret must not be written anywhere in the stored assessment.
+    assert "GoodPw1" not in json.dumps(view)
+
+
+def test_run_deep_reenumerates_until_cracking_converges(tmp_path, stub_registry, monkeypatch):
+    """After the authed wave, kerberoast's fresh TGS loot is cracked and reused: the
+    authed wave re-runs while each crack pass recovers a new account, then stops."""
+    from icepick import crack
+    from icepick.credentials import Credential
+    a = run_assessment(_cfg(tmp_path))
+    calls = {"crack": 0, "ad": 0, "smb": 0, "roast": 0}
+
+    def fake_crack(ref, runs_dir="runs", wordlist=None, timeout=300,
+                   into=None, emit=None, cancel=None):
+        calls["crack"] += 1
+        if calls["crack"] <= 2 and into is not None:  # two cycles find something new
+            into.items.append(Credential("*", f"user{calls['crack']}", "pw",
+                                          domain="d", source="discovered:cracked_krb5tgs"))
+        return {}
+
+    monkeypatch.setattr(crack, "available", lambda: True)
+    monkeypatch.setattr(engine, "run_crack", fake_crack)
+    for name, key in (("run_ad_authed_enum", "ad"), ("run_smb_authed_enum", "smb"),
+                      ("run_cred_tools", "roast")):
+        monkeypatch.setattr(engine, name,
+                            lambda *a, _k=key, **k: calls.__setitem__(_k, calls[_k] + 1))
+    # Silence the other deep stages so only the crack/authed loop runs.
+    for name in ("run_web_recon", "run_checks", "run_followup", "run_research",
+                 "run_smb_spider", "run_db_loot", "run_kerberos_userenum"):
+        monkeypatch.setattr(engine, name, lambda *a, **k: None)
+
+    engine.run_deep(a.output_dir, str(tmp_path), web=False)
+    assert calls["crack"] == 3   # 1 pre-authed stage + 2 loop passes (3rd would find nothing)
+    assert calls["ad"] == calls["smb"] == calls["roast"] == 2  # first pass + one re-enum

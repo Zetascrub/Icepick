@@ -120,6 +120,13 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--cred", action="append", default=[], metavar="SERVICE:USER:SECRET",
                    help="inline credential (repeatable); secret is visible in shell "
                         "history/ps - prefer --creds-file")
+    s.add_argument("--no-crack", dest="crack", action="store_false", default=True,
+                   help="do not offline-crack captured hashes into reusable creds "
+                        "(cracking runs by default when hashcat + a wordlist are present)")
+    s.add_argument("--crack-wordlist", default=None,
+                   help="wordlist for offline cracking (default: rockyou if found)")
+    s.add_argument("--crack-timeout", type=int, default=300,
+                   help="per-hash-type cracking wall-clock cap in seconds (default 300)")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -299,6 +306,9 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
                 deep=args.deep or enumerate_all or lvl.get("deep", False),
                 confirm=args.confirm or lvl.get("confirm", False),
                 gentle=args.gentle, credentials=creds,
+                do_crack=getattr(args, "crack", True),
+                crack_wordlist=getattr(args, "crack_wordlist", None),
+                crack_timeout=getattr(args, "crack_timeout", 300),
                 json_out=getattr(args, "json", False))
 
 
@@ -393,6 +403,17 @@ def _cmd_doctor(fix: bool = False) -> int:
         else:
             console.print(f"  [yellow]opt[/yellow]  {label} - not found")
             missing.append(label)
+    # Offline cracking: turns captured hash loot into reusable creds in the deep flow.
+    from icepick import crack as _crack
+    console.print("[dim]offline cracking (auto crack -> credential reuse):[/dim]")
+    if _crack.available():
+        wl = _crack.default_wordlist()
+        tail = f" (+ wordlist {wl})" if wl else " - no default wordlist; pass --crack-wordlist"
+        console.print("  [green]OK[/green]   hashcat" + tail)
+    else:
+        console.print("  [yellow]opt[/yellow]  hashcat - not found (captured hashes are "
+                      "saved to loot/ but not auto-cracked)")
+        missing.append("hashcat")
     # Optional wordlists: SecLists widens username / content-discovery lists when
     # present; its absence only means the smaller bundled lists are used.
     from icepick import kerberos
@@ -547,6 +568,7 @@ def _cmd_wizard() -> int:
 
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
          confirm: bool = False, gentle: bool = False, credentials=None,
+         do_crack: bool = True, crack_wordlist=None, crack_timeout: int = 300,
          check_tools: bool = True, json_out: bool = False) -> int:
     try:
         cfg.validate()
@@ -613,6 +635,8 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
             base_emit(ev)
         run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
                  confirm=confirm, gentle=gentle, credentials=credentials,
+                 do_crack=do_crack, crack_wordlist=crack_wordlist,
+                 crack_timeout=crack_timeout,
                  # quiet still streams phase/check/warn lines (via the dashboard's
                  # plain printer) so an unattended deep run isn't silent for its
                  # longest phase; the live dashboard owns it when not quiet.
@@ -798,7 +822,10 @@ def _cmd_campaign(args) -> int:
         if (campaign.deep or campaign.web) and assessment.status in ("completed", "partial"):
             run_deep(assessment.output_dir, web=(campaign.web or campaign.deep),
                      do_checks=campaign.deep, confirm=campaign.confirm,
-                     gentle=campaign.gentle, credentials=creds, cancel=cancel)
+                     gentle=campaign.gentle, do_crack=campaign.crack,
+                     crack_wordlist=campaign.crack_wordlist,
+                     crack_timeout=campaign.crack_timeout,
+                     credentials=creds, cancel=cancel)
         return {"assessment_id": assessment.id, "status": assessment.status}
 
     def one_pass() -> dict:

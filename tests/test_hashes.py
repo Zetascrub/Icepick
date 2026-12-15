@@ -34,6 +34,12 @@ def test_record_dedups_and_writes_readme(tmp_path):
     assert "hashcat -m 18200 krb5asrep_18200.txt" in readme
 
 
+def test_record_mysql_readme_uses_username_flag(tmp_path):
+    hashes.record(tmp_path, "mysql", ["root:" + "a" * 40])
+    readme = (tmp_path / "loot" / "hashes" / "README.md").read_text()
+    assert "hashcat -m 300 --username mysql_300.txt" in readme   # user:hash loot
+
+
 def test_record_noop_without_lines_or_unknown_kind(tmp_path):
     assert hashes.record(tmp_path, "krb5asrep", []) is None
     assert hashes.record(tmp_path, "bogus", ["x"]) is None

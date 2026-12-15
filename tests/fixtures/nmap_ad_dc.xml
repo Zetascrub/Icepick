@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sV -oX - -p 88,445 10.0.0.10" start="1733000000" version="7.94">
+<host starttime="1733000000" endtime="1733000100">
+<status state="up" reason="syn-ack"/>
+<address addr="10.0.0.10" addrtype="ipv4"/>
+<hostnames>
+<hostname name="dc01.example.local" type="PTR"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="88">
+<state state="open" reason="syn-ack"/>
+<service name="kerberos-sec" product="Microsoft Windows Kerberos" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack"/>
+<service name="microsoft-ds" method="probed" conf="10"/>
+</port>
+</ports>
+</host>
+</nmaprun>

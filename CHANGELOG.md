@@ -3,6 +3,41 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.14.0] - "Lantern" - 2026-12-15
+
+**Theme: Lantern.** Carry recovered access deeper on its own - a single
+unauthenticated, point-and-click run now cracks the hashes it captures and
+reuses the recovered credentials to enumerate further, with no operator step in
+between.
+
+### Added
+- Offline crack -> credential reuse: when hashcat and a wordlist are present, a
+  run cracks captured loot into live credentials and feeds them into the
+  existing authenticated-enumeration wave automatically (`--no-crack` to opt
+  out; `--crack-wordlist` / `--crack-timeout` to tune). Recovered accounts are
+  reported as a `cracked_credential` finding; the plaintext is never written to
+  `assessment.json` or the shareable `share/` bundle, only to operator-only
+  `loot/`.
+- Kerberos crack-and-reuse to convergence: AS-REP / Kerberoast hashes captured
+  during a run are cracked and the recovered accounts reused, iterating
+  crack -> authenticated enum -> kerberoast until a pass recovers nothing new
+  (bounded), so service-ticket hashes captured mid-run are cracked in the same
+  run rather than left in loot.
+- Discovered-username feedback: accounts found by SMB / LDAP / RPC enumeration
+  are fed into the AS-REP probe, surfacing roastable accounts the static list
+  missed.
+- Database credential recovery: captured MySQL and PostgreSQL hashes are cracked
+  into reusable credentials too (MySQL via hashcat `--username`).
+
+### Fixed
+- PostgreSQL hashes are now stored in hashcat's `-m 12` format (`<hash>:user`,
+  no `md5` prefix), so the documented crack command actually loads them.
+- Database loot now runs whenever a MySQL / PostgreSQL service is present - the
+  direct default-credential login is the test - instead of depending on an NSE
+  default-credential check that does not confirm against older PostgreSQL.
+- A recovered database credential surfaces as a finding even when no Active
+  Directory service is in scope (the finding no longer requires an AD port).
+
 ## [0.13.0] - "Beacon" - 2026-12-14
 
 **Theme: Beacon.** Turn a pile of per-target findings into a ranked "look here

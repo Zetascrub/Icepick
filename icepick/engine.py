@@ -21,6 +21,7 @@ from icepick import (
     __version__,
     ad_enum,
     checks,
+    crack,
     hashes,
     kali_tools,
     kerberos,
@@ -760,6 +761,11 @@ _DB_LOOT = {
                                "postgres"),
 }
 _DB_HASHERS = {"mysql": tools.mysql_hashes, "postgres": tools.postgres_hashes}
+# service name -> its _DB_LOOT trigger. A DB service is looted on sight: the direct
+# default-credential login below is the real test (it self-skips on auth failure), so
+# we do not depend on the NSE default-cred check's verdict - pgsql-brute in particular
+# does not confirm against older PostgreSQL even when 'postgres:postgres' works.
+_DB_SERVICE = {"mysql": "mysql_empty_password", "postgresql": "postgres_default_creds"}
 
 
 def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
@@ -775,9 +781,8 @@ def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
 
     jobs = []                                          # (obs, trigger_check_id)
     for o in store.select(None, None, open_only=True):
-        confirmed = {c.get("check_id") for c in o.get("checks", [])
-                     if c.get("verdict") == "confirmed"}
-        for cid in confirmed & _DB_LOOT.keys():
+        cid = _DB_SERVICE.get((o.get("service") or "").lower())
+        if cid:
             jobs.append((o, cid))
     if not jobs:
         return store.current_view()
@@ -821,7 +826,11 @@ def run_db_loot(ref: str, runs_dir: str = "runs", emit: Emit | None = None,
         # Capture credential-table hashes with the confirmed login (offline cracking).
         hr = _DB_HASHERS[hkind](o["asset"], o["port"])
         if hr["hashes"]:
-            loot_rel = hashes.record(ws.root, hkind, hr["hashes"])
+            # mysql loot stores 'user:hash' so a crack maps to the account (postgres
+            # hashes already embed the user); crack.py reads both back as credentials.
+            loot_lines = ([f"{u}:{h}" for u, h in zip(hr["users"], hr["hashes"], strict=False)]
+                          if hkind == "mysql" else hr["hashes"])
+            loot_rel = hashes.record(ws.root, hkind, loot_lines)
             hrel, hsha = ws.write_evidence(
                 "db_loot", f"{hkind}-hashes-{_slug(o['asset'])}-{o['port']}-{run_id}.txt",
                 (hr["raw"] or "").encode("utf-8", "replace"))
@@ -881,6 +890,17 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
         if (o.get("service") or "").lower() in _KRB_SERVICES or o["port"] == 88:
             krb_obs.setdefault(o["asset"], o)
     users = kerberos.load_userlist(userlist)
+    # Feed back accounts this run already discovered (enum4linux/nxc/ldap null
+    # session, which run before this stage) so the AS-REP probe tests the real
+    # directory, not only the static shortlist - this is where roastable service
+    # accounts surface. A no-pre-auth AS-REQ sends no password, so extra
+    # candidates add wire noise but no lockout risk.
+    discovered = [a["username"] for a in (view.get("identity") or {}).get("accounts", [])
+                  if a.get("username")]
+    if discovered:
+        seen = {u.lower() for u in users}
+        extra = [u for u in dict.fromkeys(discovered) if u.lower() not in seen]
+        users += extra[:1500]  # shortcut: cap feedback at 1500, raise for a huge directory
     if not realms or not krb_obs or not users:
         return view
 
@@ -952,7 +972,7 @@ _AD_CRED_SERVICES = ("smb", "ldap", "ad", "cifs", "microsoft-ds", "*")
 # work; run_deep skips the generic phase line for these so a run with nothing to
 # do doesn't print a column of empty phases.
 _SELF_ANNOUNCING = {"follow-up", "research", "smb spider", "db loot",
-                    "kerberos user-enum", "AD authed enum", "SMB authed enum",
+                    "kerberos user-enum", "crack", "AD authed enum", "SMB authed enum",
                     "kerberoast"}
 
 
@@ -1359,10 +1379,55 @@ def run_cred_tools(ref: str, runs_dir: str = "runs",
     return view
 
 
+def run_crack(ref: str, runs_dir: str = "runs", wordlist: str | None = None,
+              timeout: int = 300, into: Credentials | None = None,
+              emit: Emit | None = None, cancel: threading.Event | None = None) -> dict:
+    """Second wave: offline-crack captured hash loot into live credentials and add
+    them to the run's credential set (*into*), so the authenticated stages that follow
+    reuse them with no operator step. Self-skips when hashcat/wordlist/loot are absent.
+    Records a secret-free finding per recovered credential (the secret stays in memory
+    and in loot/, never in the stored assessment)."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    if cancel.is_set() or not crack.available():
+        return view
+    recovered = crack.crack_loot(ws.root / "loot", wordlist=wordlist, timeout=timeout)
+    if not recovered:
+        return view
+    emit({"type": "phase", "phase": f"crack ({len(recovered)} credential(s) recovered)"})
+    if into is not None:
+        have = {(c.username.lower(), c.domain.lower()) for c in into.items}
+        into.items += [c for c in recovered
+                       if (c.username.lower(), c.domain.lower()) not in have]
+    # Anchor the finding to an AD port when present, else any open port - a cracked
+    # DB credential (ports 3306/5432, no 88/445) must surface too, not just AD loot.
+    opens = store.select(None, None, open_only=True)
+    anchor = (next((o for o in opens if o["port"] in (88, 445)), None)
+              or (opens[0] if opens else None))
+    if anchor:
+        princ = sorted({f"{c.domain}\\{c.username}" if c.domain else c.username
+                        for c in recovered})
+        run_id = _make_run_id(store)
+        store.snapshot_history()
+        store.record_checks_run(run_id, [(anchor["key"], {
+            "check_id": "cracked_credential", "active": False,
+            "title": f"Credential(s) recovered by offline cracking: {', '.join(princ)}",
+            "tool": "hashcat", "detail": princ, "verdict": "confirmed",
+            "output": "recovered from captured hash loot (Kerberos / database)",
+            "execution_id": f"crack-{run_id}"})], [], confirm=False)
+        write_exports(ws, store.current_view())
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root),
+          "cracked": len(recovered)})
+    return store.current_view()
+
+
 def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
              gentle: bool = False, web: bool = True, do_checks: bool = True,
              followup: bool = True, research: bool = True, smb_spider: bool = True,
-             db_loot: bool = True, kerberos_enum: bool = True,
+             db_loot: bool = True, kerberos_enum: bool = True, do_crack: bool = True,
+             crack_wordlist: str | None = None, crack_timeout: int = 300,
              credentials: Credentials | None = None,
              emit: Emit | None = None, cancel: threading.Event | None = None) -> dict:
     """Auto-launch per-service deep enumeration on an existing assessment.
@@ -1375,6 +1440,10 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
     """
     emit = emit or (lambda ev: None)
     cancel = cancel or threading.Event()
+    # One shared credential set for the whole deep run: the crack stage adds any
+    # cracked accounts to it in place, so the authenticated stages after it reuse
+    # them automatically (point-and-click escalation, no operator step).
+    creds = credentials if credentials is not None else Credentials()
     for stage, enabled, fn in (
         ("web recon", web, lambda: run_web_recon(ref, runs_dir, emit=emit, cancel=cancel)),
         ("service checks", do_checks, lambda: run_checks(
@@ -1391,16 +1460,21 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
         # After checks: the identity model now has the realm from the LDAP pass.
         ("kerberos user-enum", do_checks and kerberos_enum,
          lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
-        # Credentialed wave: runs after checks so it can also reuse any credential
-        # the run discovered; each stage self-skips when there's no credential/host.
+        # Crack captured loot into live creds BEFORE the authed wave, so recovered
+        # accounts flow straight into it. Self-skips without hashcat/wordlist/loot.
+        ("crack", do_checks and do_crack and crack.available(),
+         lambda: run_crack(ref, runs_dir, wordlist=crack_wordlist, timeout=crack_timeout,
+                           into=creds, emit=emit, cancel=cancel)),
+        # Credentialed wave: runs after checks/crack so it reuses any credential the
+        # run supplied OR recovered; each stage self-skips with no credential/host.
         ("AD authed enum", do_checks,
-         lambda: run_ad_authed_enum(ref, runs_dir, credentials=credentials,
+         lambda: run_ad_authed_enum(ref, runs_dir, credentials=creds,
                                     emit=emit, cancel=cancel)),
         ("SMB authed enum", do_checks,
-         lambda: run_smb_authed_enum(ref, runs_dir, credentials=credentials,
+         lambda: run_smb_authed_enum(ref, runs_dir, credentials=creds,
                                      emit=emit, cancel=cancel)),
         ("kerberoast", do_checks,
-         lambda: run_cred_tools(ref, runs_dir, credentials=credentials,
+         lambda: run_cred_tools(ref, runs_dir, credentials=creds,
                                 emit=emit, cancel=cancel)),
     ):
         if not enabled or cancel.is_set():
@@ -1413,11 +1487,44 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
             fn()
         except EngineError as exc:
             emit({"type": "warn", "message": f"{stage} skipped: {exc}"})
+
+    # Convergence: kerberoast just wrote fresh TGS loot that the pre-authed crack
+    # stage could not have seen. Crack it and, when that recovers a new account,
+    # run the authed wave again so the new credential enumerates too - repeat
+    # until a crack pass adds nothing. crack_loot is potfile-backed, so re-cracking
+    # the whole loot dir each cycle is cheap. Bounded so a surprising loot set
+    # cannot spin forever. shortcut: cap at 3 extra cycles, raise if a real
+    # directory ever needs deeper SPN->crack->SPN chaining.
+    if do_checks and do_crack and crack.available():
+        for _ in range(3):
+            if cancel.is_set():
+                break
+            before = len(creds.items)
+            run_crack(ref, runs_dir, wordlist=crack_wordlist, timeout=crack_timeout,
+                      into=creds, emit=emit, cancel=cancel)
+            if len(creds.items) == before:
+                break  # converged: nothing new cracked this cycle
+            emit({"type": "phase", "phase": "re-enumerating with newly cracked credentials"})
+            for stage, fn in (
+                ("AD authed enum", lambda: run_ad_authed_enum(
+                    ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
+                ("SMB authed enum", lambda: run_smb_authed_enum(
+                    ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
+                ("kerberoast", lambda: run_cred_tools(
+                    ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
+            ):
+                if cancel.is_set():
+                    break
+                try:
+                    fn()
+                except EngineError as exc:
+                    emit({"type": "warn", "message": f"{stage} skipped: {exc}"})
     return load_view(ref, runs_dir)
 
 
 def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool = False,
-                  web: bool = True, do_checks: bool = True,
+                  web: bool = True, do_checks: bool = True, do_crack: bool = True,
+                  crack_wordlist: str | None = None, crack_timeout: int = 300,
                   credentials: Credentials | None = None, emit: Emit | None = None,
                   cancel: threading.Event | None = None) -> dict:
     """Aim-and-enumerate: discover services, then auto-launch per-service deep
@@ -1429,8 +1536,9 @@ def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool 
         return load_view(assessment.output_dir)
     runs_dir = str(Path(assessment.output_dir).parent)
     return run_deep(assessment.output_dir, runs_dir, confirm=confirm, gentle=gentle,
-                    web=web, do_checks=do_checks, credentials=credentials,
-                    emit=emit, cancel=cancel)
+                    web=web, do_checks=do_checks, do_crack=do_crack,
+                    crack_wordlist=crack_wordlist, crack_timeout=crack_timeout,
+                    credentials=credentials, emit=emit, cancel=cancel)
 
 
 def load_view(ref: str, runs_dir: str = "runs") -> dict:
