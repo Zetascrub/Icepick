@@ -32,10 +32,14 @@ _BAD = "bright_red"
 
 _SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 _BAR_W = 26
-# The ordered deep stages run_deep emits as `phase` events (engine.run_deep).
-# Matched by prefix so "follow-up (deeper web enumeration)" still maps to "follow-up".
-_DEEP_STAGES = ("web recon", "service checks", "follow-up",
-                "research", "smb spider", "db loot")
+# The ordered deep stages run_deep emits as `phase` events, matched by PREFIX of the
+# actual emitted string (self-announcing stages emit their own text, e.g.
+# "SMB share spider", "kerberos AS-REQ probe (69 principals)"). Keep these in sync with
+# engine.run_deep's emitted phases, or the live stage counter [n/N] stalls or vanishes on
+# the stages that don't match (the slow crack/authed tail is why this matters).
+_DEEP_STAGES = ("web recon", "service checks", "follow-up", "research",
+                "SMB share spider", "DB loot", "kerberos AS-REQ probe", "crack",
+                "AD authed enum", "SMB authed enum", "kerberoast")
 
 
 class Dashboard:

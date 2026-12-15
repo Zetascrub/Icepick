@@ -101,6 +101,8 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--output", default=None, help="output directory")
     s.add_argument("--host-timeout", type=int, default=None, help="per-host seconds")
     s.add_argument("--quiet", action="store_true", help="plain output, no live dashboard")
+    s.add_argument("--dry-run", action="store_true",
+                   help="print the resolved plan (what a --level expands to) and exit")
     s.add_argument("--web", action="store_true",
                    help="run web recon on discovered HTTP services after the scan")
     s.add_argument("--deep", action="store_true",
@@ -286,6 +288,20 @@ def _config_from_args(args) -> AssessmentConfig:
     return cfg
 
 
+def _plan_summary(cfg, *, deep: bool, confirm: bool, web: bool,
+                  credentials=None, level: str | None = None) -> str:
+    """One human line of what a run will actually do - so a --level is never a mystery."""
+    depth = "full enumeration" if deep else ("web recon" if web else "scan only")
+    bits = [f"{len(cfg.resolved_targets())} target(s)",
+            f"ports {cfg.ports}" + (" +udp" if cfg.udp else ""),
+            f"profile {cfg.profile}", depth]
+    if confirm:
+        bits.append("active --confirm checks")
+    if credentials and credentials.items:
+        bits.append(f"{len(credentials.items)} credential(s)")
+    return (f"level {level}: " if level else "") + ", ".join(bits)
+
+
 def _cmd_scan(args, enumerate_all: bool = False) -> int:
     try:
         cfg = _config_from_args(args)
@@ -301,10 +317,20 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
         return 2
     for w in dict.fromkeys(warnings):
         console.print(f"[yellow]warn[/yellow] {w}")
-    lvl = _LEVELS.get(getattr(args, "level", None) or "", {})
+    level = getattr(args, "level", None)
+    lvl = _LEVELS.get(level or "", {})
+    deep = args.deep or enumerate_all or lvl.get("deep", False)
+    confirm = args.confirm or lvl.get("confirm", False)
+    plan = _plan_summary(cfg, deep=deep, confirm=confirm, web=args.web,
+                         credentials=creds, level=level)
+    if getattr(args, "dry_run", False):
+        console.print(f"[bold]Plan[/bold]: {plan}")
+        console.print("[dim]Dry run - nothing was scanned.[/dim]")
+        return 0
+    if not (args.quiet or getattr(args, "json", False)):
+        console.print(f"[dim]Plan: {plan}[/dim]")
     return _run(cfg, quiet=args.quiet, web=args.web,
-                deep=args.deep or enumerate_all or lvl.get("deep", False),
-                confirm=args.confirm or lvl.get("confirm", False),
+                deep=deep, confirm=confirm,
                 gentle=args.gentle, credentials=creds,
                 do_crack=getattr(args, "crack", True),
                 crack_wordlist=getattr(args, "crack_wordlist", None),
@@ -494,6 +520,27 @@ def _ask_ports() -> str:
     return val
 
 
+_LEVEL_MENU = [
+    ("quick", "fast look - top 1000 TCP ports, scan + safe checks"),
+    ("standard", "recommended - all TCP ports, full enumeration, safe"),
+    ("complete", "thorough - all TCP + UDP, full enum, active --confirm checks (lab only)"),
+]
+
+
+def _ask_level() -> str | None:
+    """The wizard's primary question: pick a depth preset. Returns a _LEVELS key, or
+    None for 'advanced' (fall through to the per-setting profile/ports/enum prompts)."""
+    console.print("[bold]How thorough?[/bold]")
+    for i, (name, desc) in enumerate(_LEVEL_MENU, 1):
+        console.print(f"  [cyan]{i}[/cyan]) {name:<9}[dim]{desc}[/dim]")
+    console.print(f"  [cyan]{len(_LEVEL_MENU) + 1}[/cyan]) advanced  "
+                  f"[dim]set profile / ports / enumeration yourself[/dim]")
+    choice = Prompt.ask("Choose", default="2",
+                        choices=[str(i) for i in range(1, len(_LEVEL_MENU) + 2)])
+    idx = int(choice) - 1
+    return _LEVEL_MENU[idx][0] if idx < len(_LEVEL_MENU) else None
+
+
 def _ask_credentials():
     """Optionally collect credentials for authenticated enumeration. Secrets are read
     hidden and never echoed or written to disk/logs. Returns a Credentials or None."""
@@ -532,14 +579,22 @@ def _cmd_wizard() -> int:
         else:
             raw = Prompt.ask("Targets (comma or space separated)")
             targets = [t for t in raw.replace(",", " ").split() if t]
-        profile = _ask_profile()
-        ports = _ask_ports()
-        deep = Confirm.ask(
-            "Run full enumeration? (web discovery, nuclei, service checks - "
-            "slower, active)", default=(profile == "thorough"))
+        level = _ask_level()
+        if level:                                   # a preset fills every knob at once
+            lvl = _LEVELS[level]
+            profile, ports, udp = lvl["profile"], lvl["ports"], lvl["udp"]
+            deep, confirm = lvl["deep"], lvl["confirm"]
+        else:                                        # advanced: ask each the old way
+            profile = _ask_profile()
+            ports = _ask_ports()
+            udp = False
+            deep = Confirm.ask(
+                "Run full enumeration? (web discovery, nuclei, service checks - "
+                "slower, active)", default=(profile == "thorough"))
+            confirm = deep
         creds = _ask_credentials()
         cfg = AssessmentConfig(name=name, scope=Scope(targets=targets),
-                               profile=profile, ports=ports)
+                               profile=profile, ports=ports, udp=udp)
         cfg.validate()
     except (ConfigError, ScopeError) as exc:
         console.print(f"[red]Config error:[/red] {exc}")
@@ -554,15 +609,17 @@ def _cmd_wizard() -> int:
                       "used for authenticated checks.[/dim]")
         deep = True
     cred_note = f", {len(creds.items)} credential(s)" if creds else ""
+    extras = ("".join([" +udp" if cfg.udp else "",
+                       " +active-checks" if confirm else ""]))
     console.print(f"\n[bold]Review[/bold]: {len(cfg.resolved_targets())} target(s), "
                   f"profile [cyan]{cfg.profile}[/cyan], ports {cfg.ports}, "
-                  f"enumeration [cyan]{'full' if deep else 'scan-only'}[/cyan]{cred_note}")
+                  f"enumeration [cyan]{'full' if deep else 'scan-only'}[/cyan]"
+                  f"{extras}{cred_note}")
     if not Confirm.ask("Run this assessment?", default=True):
         console.print("[yellow]Cancelled.[/yellow]")
         return 0
-    # Full enumeration is opted into as "active" above, so enable active checks too.
     # Tools were already checked at wizard start; don't ask again.
-    return _run(cfg, quiet=False, deep=deep, confirm=deep, check_tools=False,
+    return _run(cfg, quiet=False, deep=deep, confirm=confirm, check_tools=False,
                 credentials=creds)
 
 
@@ -654,8 +711,7 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
             cred = _credential_summary_line(view)
             if cred:
                 console.print(cred)
-            console.print("[dim]Run `icepick findings <id>` for detail.[/dim]")
-            console.print(f"[dim]Audit log: {assessment.output_dir}/icepick.log[/dim]")
+        _next_steps_footer(view, assessment.output_dir)
     return 0 if assessment.status in ("completed", "partial") else 1
 
 
@@ -1073,6 +1129,28 @@ def _credential_summary_line(view: dict) -> str:
     if by["credential reuse"]:
         bits.append(f"[red]{by['credential reuse']} reused[/]")
     return "[bold]Credentials:[/bold] " + "  ·  ".join(bits)
+
+
+_SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
+
+
+def _next_steps_footer(view: dict, output_dir: str) -> None:
+    """Close a run with what to do next: the highest findings, where the report is, and the
+    exact copy-pasteable follow-up commands - with the real assessment path, not a <id>."""
+    findings = view.get("findings", [])
+    top = sorted(findings, key=lambda f: _SEV_ORDER.get(f.get("severity"), 9))[:3]
+    if top:
+        console.print("[bold]Top findings:[/bold]")
+        for f in top:
+            sev = f.get("severity", "informational")
+            console.print(f"  [{_SEV_STYLE.get(sev, 'white')}]{sev.upper():<8}[/] "
+                          f"{f.get('title', '')[:78]}")
+    out = Path(output_dir)
+    console.print(f"[bold]Report:[/bold] {out / 'report.html'}  "
+                  f"[dim](shareable bundle: {out / 'share'}/)[/dim]")
+    console.print(f"[bold]Next:[/bold]   icepick findings {output_dir}"
+                  f"   ·   icepick report {output_dir}")
+    console.print(f"[dim]Audit log: {out / 'icepick.log'}[/dim]")
 
 
 def _render_findings(view: dict) -> None:

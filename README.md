@@ -1,6 +1,6 @@
 # IcePick
 
-> **v0.14.0 - _Lantern_**
+> **v0.15.0 - _Lumen_**
 
 A lightweight, modular, auditable security-testing orchestrator. IcePick
 coordinates established tools, enforces authorised scope, captures reproducible

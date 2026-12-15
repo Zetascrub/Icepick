@@ -3,6 +3,33 @@
 All notable changes to IcePick are documented here. Versions follow semver;
 the CLI is semver-stable from v0.6 onward.
 
+## [0.15.0] - "Lumen" - 2026-12-15
+
+**Theme: Lumen.** Make a run easy to drive and easy to read - the interactive
+wizard, the plan it will follow, its live progress, and what to do when it
+finishes.
+
+### Added
+- The interactive wizard (`icepick` with no arguments) now leads with the
+  quick / standard / complete depth presets - the same `--level` the CLI uses -
+  with an "advanced" option for the old per-setting prompts. One choice sets
+  profile, ports, UDP, enumeration and active checks together, and the review
+  line flags `+udp` / `+active-checks` so "complete" is not a silent escalation.
+- Every `scan` / `enumerate` prints a one-line plan of what it will do (targets,
+  ports, profile, depth, active checks, credentials), naming the level so a
+  preset is never a mystery.
+- `--dry-run` prints that plan and exits without scanning.
+- A post-run footer: the top findings (highest severity first), the `report.html`
+  and shareable `share/` paths, and copy-pasteable `icepick findings` /
+  `icepick report` commands carrying the real assessment path.
+
+### Fixed
+- The live stage counter (`[n/N]`) now tracks the full pipeline. Its stage list
+  had gone stale and several entries no longer matched the actual emitted phase
+  names, so the counter was wrong mid-run and disappeared entirely during the
+  crack / authenticated-enumeration tail - the slowest part, where a run most
+  looks stalled.
+
 ## [0.14.0] - "Lantern" - 2026-12-15
 
 **Theme: Lantern.** Carry recovered access deeper on its own - a single

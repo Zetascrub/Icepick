@@ -14,9 +14,25 @@ def _dash():
 def test_phase_maps_to_deep_stage_by_prefix():
     d = _dash()
     d.handle({"type": "phase", "phase": "follow-up (deeper web enumeration)"})
-    assert d.stage_idx == 2                       # 3rd of the six deep stages
+    assert d.stage_idx == 2                       # 3rd deep stage
     d.handle({"type": "phase", "phase": "scan"})  # not a deep stage
     assert d.stage_idx is None
+
+
+def test_every_real_engine_phase_maps_to_a_stage():
+    """Guard against _DEEP_STAGES drifting from the actual strings run_deep emits (incl.
+    the self-announcing crack/authed tail) - a mismatch makes the [n/N] counter vanish."""
+    d = _dash()
+    emitted = [
+        "web recon", "service checks", "follow-up (deeper web enumeration)",
+        "research (public-exploit lookup)", "SMB share spider",
+        "DB loot (enumerate exposed databases)", "kerberos AS-REQ probe (69 principals)",
+        "crack (1 credential(s) recovered)", "AD authed enum (3 host(s))",
+        "SMB authed enum (3 host(s))", "kerberoast (GetUserSPNs)",
+    ]
+    for phase in emitted:
+        d.handle({"type": "phase", "phase": phase})
+        assert d.stage_idx is not None, phase   # every real stage shows a counter
 
 
 def test_check_events_advance_completion_and_bar():
