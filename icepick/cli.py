@@ -129,6 +129,11 @@ def _add_scan_args(s: argparse.ArgumentParser) -> None:
                    help="wordlist for offline cracking (default: rockyou if found)")
     s.add_argument("--crack-timeout", type=int, default=300,
                    help="per-hash-type cracking wall-clock cap in seconds (default 300)")
+    s.add_argument("--userlist", default=None,
+                   help="candidate usernames for the Kerberos AS-REQ probe (one per "
+                        "line); use it to feed OSINT-harvested names - permute real "
+                        "names into first.last/flast with icepick.kerberos.permute_usernames. "
+                        "Overrides the built-in list for that probe")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -335,6 +340,7 @@ def _cmd_scan(args, enumerate_all: bool = False) -> int:
                 do_crack=getattr(args, "crack", True),
                 crack_wordlist=getattr(args, "crack_wordlist", None),
                 crack_timeout=getattr(args, "crack_timeout", 300),
+                userlist=getattr(args, "userlist", None),
                 json_out=getattr(args, "json", False))
 
 
@@ -626,7 +632,7 @@ def _cmd_wizard() -> int:
 def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = False,
          confirm: bool = False, gentle: bool = False, credentials=None,
          do_crack: bool = True, crack_wordlist=None, crack_timeout: int = 300,
-         check_tools: bool = True, json_out: bool = False) -> int:
+         userlist=None, check_tools: bool = True, json_out: bool = False) -> int:
     try:
         cfg.validate()
     except (ConfigError, ScopeError) as exc:
@@ -692,6 +698,7 @@ def _run(cfg: AssessmentConfig, quiet: bool, web: bool = False, deep: bool = Fal
             base_emit(ev)
         run_deep(assessment.output_dir, web=(web or deep), do_checks=deep,
                  confirm=confirm, gentle=gentle, credentials=credentials,
+                 userlist=userlist,
                  do_crack=do_crack, crack_wordlist=crack_wordlist,
                  crack_timeout=crack_timeout,
                  # quiet still streams phase/check/warn lines (via the dashboard's

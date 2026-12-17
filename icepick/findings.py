@@ -429,6 +429,12 @@ _CHECK_META: dict[str, tuple[str, str]] = {
     "mssql_ntlm_info": ("low", "The MSSQL service discloses the AD domain, computer "
                         "name and OS build via unauthenticated NTLM negotiation. "
                         "Firewall the database to trusted hosts."),
+    "mssql_authed": ("high", "A recovered/supplied credential logged in to this MSSQL "
+                     "instance and could read its databases. Linked servers and sysadmin "
+                     "membership (flagged when present) enable lateral movement and, with "
+                     "xp_cmdshell, host command execution. Scope SQL logins to least "
+                     "privilege, remove unused linked servers, disable xp_cmdshell, and "
+                     "firewall the database to trusted hosts."),
     "ad_authed_enum": ("low", "Authenticated domain users can enumerate all accounts, "
                        "groups and privileged-group membership (inherent to AD). Treat "
                        "the enumerated admins as high-value targets, enforce "
@@ -445,6 +451,12 @@ _CHECK_META: dict[str, tuple[str, str]] = {
                           "authenticated user can request their Kerberos service ticket and "
                           "crack it offline (Kerberoasting). Use gMSA or long (25+ char) "
                           "managed passwords for service accounts, and remove unused SPNs."),
+    "ad_domain_trust": ("medium", "The domain trusts the listed partner domain(s)/forest(s). "
+                        "Trusts widen the attack surface: a foothold in one domain can be "
+                        "pivoted across the trust (SID history, printer/coerce + relay, "
+                        "Kerberos ticket forging). Review each trust's need, prefer selective "
+                        "authentication and SID filtering on external/forest trusts, and treat "
+                        "the trusted forest as part of this one's security boundary."),
     "ad_risky_accounts": ("medium", "These accounts carry weak directory settings: password "
                           "not required (PASSWD_NOTREQD), protected-admin adminCount "
                           "leftovers, SID history, or shadow-credential key links "

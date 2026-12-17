@@ -346,3 +346,24 @@ def test_whoami_standard_user_and_service(monkeypatch):
         "servicePrincipalName: MSSQL/db.north\n", 0))
     who = ad_enum.whoami("10.0.0.1", _cred())
     assert who["type"] == "service" and "kerberoastable" in who["flags"]
+
+
+def test_domain_trusts_decodes_direction_and_kind(monkeypatch):
+    monkeypatch.setattr(ad_enum, "_basedn",
+                        lambda host, timeout=15: "DC=sevenkingdoms,DC=local")
+    ldif = (
+        "dn: CN=north.sevenkingdoms.local\ntrustPartner: north.sevenkingdoms.local\n"
+        "trustDirection: 3\ntrustAttributes: 32\n\n"            # intra-forest, bidirectional
+        "dn: CN=essos.local\ntrustPartner: essos.local\n"
+        "trustDirection: 3\ntrustAttributes: 8\n\n"             # forest, bidirectional
+        "dn: CN=ext.local\ntrustPartner: ext.local\n"
+        "trustDirection: 1\ntrustAttributes: 0\n")              # external, inbound
+    monkeypatch.setattr(ad_enum, "_ldapsearch", lambda *a, **k: (ldif, 0))
+    trusts = {t["partner"]: t for t in ad_enum.domain_trusts("10.0.0.1", _cred())}
+    assert trusts["north.sevenkingdoms.local"]["kind"] == "intra-forest"
+    assert trusts["north.sevenkingdoms.local"]["direction"] == "bidirectional"
+    assert trusts["north.sevenkingdoms.local"]["transitive"] is True
+    assert trusts["essos.local"]["kind"] == "forest"
+    assert trusts["ext.local"]["kind"] == "external"
+    assert trusts["ext.local"]["direction"] == "inbound"
+    assert trusts["ext.local"]["transitive"] is False

@@ -44,6 +44,61 @@ def seclists_userlist() -> str | None:
             return p
     return None
 
+
+# SecLists first/last-name corpora. Permuting these into first.last / flast is
+# target-agnostic: it models the dominant real-world AD username convention
+# (usernames derived from employee names), not any one environment.
+_SECLISTS_NAME_DIRS = (
+    "/usr/share/seclists/Usernames/Names",
+    "/usr/share/wordlists/seclists/Usernames/Names",
+)
+_GIVEN_NAME_FILES = ("malenames-usa-top1000.txt", "femalenames-usa-top1000.txt")
+_FAMILY_NAME_FILES = ("familynames-usa-top1000.txt",)
+
+
+def _read_name_file(dirpath: str, fname: str) -> list[str]:
+    try:
+        return Path(dirpath, fname).read_text(encoding="utf-8", errors="ignore").split()
+    except OSError:
+        return []
+
+
+def name_corpora() -> tuple[list[str], list[str]]:
+    """(given_names, family_names) from a detected SecLists Names dir, in their
+    frequency order; ([], []) if SecLists is not installed."""
+    for d in _SECLISTS_NAME_DIRS:
+        if Path(d).is_dir():
+            given = [n for f in _GIVEN_NAME_FILES for n in _read_name_file(d, f)]
+            family = [n for f in _FAMILY_NAME_FILES for n in _read_name_file(d, f)]
+            if given and family:
+                return given, family
+    return [], []
+
+
+def permute_usernames(given: list[str], family: list[str], limit: int) -> list[str]:
+    """AD-style username candidates (first.last and flast) from name corpora,
+    lower-cased, de-duplicated, capped at *limit*. Iterates the most common given
+    names outermost so a bounded sweep spends its budget on the likeliest accounts.
+    Seed with an operator's real OSINT names for a precise list; fall back to the
+    SecLists corpora for a blind widening of the common-name floor."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for g in given:
+        g = g.strip().lower()
+        if not g:
+            continue
+        for fam in family:
+            fam = fam.strip().lower()
+            if not fam:
+                continue
+            for u in (f"{g}.{fam}", f"{g[0]}{fam}"):   # first.last, flast
+                if u not in seen:
+                    seen.add(u)
+                    out.append(u)
+                    if len(out) >= limit:
+                        return out
+    return out
+
 # KDC error codes we act on (RFC 4120 §7.5.9).
 _ERR_PRINCIPAL_UNKNOWN = 6
 _ERR_CLIENT_REVOKED = 18
@@ -235,10 +290,14 @@ def asrep_roast(host: str, user: str, realm: str, timeout: float = 5) -> str | N
 _STATE_FLAGS = {"roastable": ["asrep_roastable"], "disabled": ["disabled"]}
 
 
-def load_userlist(path: str | os.PathLike | None = None) -> list[str]:
+def load_userlist(path: str | os.PathLike | None = None,
+                  name_sweep: int = 0) -> list[str]:
     """Candidate usernames. With an explicit *path*, use just that file. Otherwise
     assemble the bundled service-general floor (so universal built-ins are always
-    probed first) plus a detected SecLists shortlist, de-duplicated and capped."""
+    probed first) plus a detected SecLists shortlist, de-duplicated and capped.
+    When *name_sweep* > 0, append up to that many first.last / flast candidates
+    permuted from the SecLists name corpora - a bounded blind widening for deep
+    runs that catches common name-derived accounts on any domain."""
     files: list[str | os.PathLike] = [path] if path else [_DEFAULT_USERLIST]
     if path is None and (sl := seclists_userlist()):
         files.append(sl)
@@ -254,7 +313,16 @@ def load_userlist(path: str | os.PathLike | None = None) -> list[str]:
             if u and not u.startswith("#") and u.lower() not in seen:
                 seen.add(u.lower())
                 out.append(u)
-    return out if path else out[:_MAX_DEFAULT_USERS]
+    if path:
+        return out
+    out = out[:_MAX_DEFAULT_USERS]
+    if name_sweep > 0:
+        given, family = name_corpora()
+        for u in permute_usernames(given, family, name_sweep):
+            if u not in seen:               # permutations are already lower-cased
+                seen.add(u)
+                out.append(u)
+    return out
 
 
 def enumerate_users(host: str, realm: str, usernames: list[str],

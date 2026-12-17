@@ -30,10 +30,12 @@ TOOLSET: dict[str, list[str]] = {
     "enum4linux-ng": ["enum4linux-ng", "enum4linux-ng.py"],
     "evil-winrm": ["evil-winrm"],
     "certipy (ADCS)": ["certipy", "certipy-ad"],
+    "mssql (mssqlclient)": ["mssqlclient.py", "impacket-mssqlclient", "mssqlclient"],
 }
 
 _GETUSERSPNS = TOOLSET["kerberoast (GetUserSPNs)"]
 _CERTIPY = TOOLSET["certipy (ADCS)"]
+_MSSQLCLIENT = TOOLSET["mssql (mssqlclient)"]
 _TGS_RE = re.compile(r"^\$krb5tgs\$.*$", re.M)
 _TGS_USER_RE = re.compile(r"\$krb5tgs\$\d+\$\*([^$]+)\$")
 _TPL_NAME_RE = re.compile(r"Template Name\s*:\s*(.+?)\s*$")
@@ -123,3 +125,63 @@ def certipy_find(host: str, dns: str, cred: Credential, timeout: int = 180) -> l
     except (OSError, subprocess.TimeoutExpired):
         return []
     return _parse_certipy((p.stdout or "") + (p.stderr or ""))
+
+
+def mssql_available() -> bool:
+    return _which(_MSSQLCLIENT) is not None
+
+
+def _mssql_col(text: str, alias: str) -> list[str]:
+    """Values of a single-column result whose header is *alias*. impacket prints
+    the column header, a dashes separator, then one value per line, blank-terminated.
+    Each query is aliased (ipk_db/ipk_link/ipk_sa) so parsing is anchored and not
+    confused by banners or other output."""
+    vals: list[str] = []
+    grab = 0                       # 0 before header, 1 after header, 2 reading values
+    for ln in text.splitlines():
+        s = ln.strip()
+        if grab == 0:
+            if s == alias:
+                grab = 1
+            continue
+        if grab == 1:              # skip the dashes separator if present
+            grab = 2
+            if set(s) <= set("- ") and s:
+                continue
+        if grab == 2:
+            if not s:
+                break
+            vals.append(s)
+    return vals
+
+
+def mssql_enum(host: str, cred: Credential, timeout: int = 120) -> dict | None:
+    """Authenticated MSSQL enumeration via impacket mssqlclient (Windows auth):
+    confirm login, then read-only list databases, linked servers, and sysadmin
+    membership. The password is supplied on stdin (mssqlclient prompts), never on
+    argv. No command execution (no xp_cmdshell) - enumeration only. Best-effort
+    output parse; needs live validation against a real MSSQL instance. Returns
+    {auth, databases, links, sysadmin} or None if the tool is absent."""
+    exe = _which(_MSSQLCLIENT)
+    if not exe:
+        return None
+    target = (f"{cred.domain}/{cred.username}@{host}" if cred.domain
+              else f"{cred.username}@{host}")
+    argv = [exe, target, "-windows-auth"]
+    script = (cred.secret + "\n"
+              "SELECT name AS ipk_db FROM sys.databases;\n"
+              "SELECT name AS ipk_link FROM sys.servers WHERE server_id<>0;\n"
+              "SELECT IS_SRVROLEMEMBER('sysadmin') AS ipk_sa;\n"
+              "exit\n")
+    try:
+        p = run_tool(argv, "", timeout=timeout, input_text=script)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = (p.stdout or "") + (p.stderr or "")
+    if "Login failed" in text or (
+            "ipk_" not in text and "Changed database context" not in text):
+        return {"auth": False, "databases": [], "links": [], "sysadmin": False}
+    return {"auth": True,
+            "databases": _mssql_col(text, "ipk_db"),
+            "links": _mssql_col(text, "ipk_link"),
+            "sysadmin": "1" in _mssql_col(text, "ipk_sa")}

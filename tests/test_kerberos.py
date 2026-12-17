@@ -82,3 +82,36 @@ def test_seclists_userlist_detection(monkeypatch, tmp_path):
     assert kerberos.seclists_userlist() == str(present)
     monkeypatch.setattr(kerberos, "_SECLISTS_USERLISTS", ("/nope/a.txt",))
     assert kerberos.seclists_userlist() is None
+
+
+def test_permute_usernames_formats_dedup_and_order():
+    # most-common given name first; both first.last and flast, lower-cased
+    out = kerberos.permute_usernames(["Jon", "Brandon"], ["Snow", "Stark"], 100)
+    assert out[:2] == ["jon.snow", "jsnow"]       # first given, first family, both formats
+    assert "brandon.stark" in out and "bstark" in out
+    assert len(out) == len(set(out))              # de-duplicated
+    assert all(u == u.lower() for u in out)
+
+
+def test_permute_usernames_respects_limit():
+    out = kerberos.permute_usernames(["Jon", "Brandon"], ["Snow", "Stark"], 3)
+    assert out == ["jon.snow", "jsnow", "jon.stark"]
+
+
+def test_name_corpora_absent_returns_empty(monkeypatch):
+    monkeypatch.setattr(kerberos, "_SECLISTS_NAME_DIRS", ("/nope/Names",))
+    assert kerberos.name_corpora() == ([], [])
+
+
+def test_load_userlist_name_sweep_appends_permutations(monkeypatch):
+    # no SecLists shortlist, a known small corpus; sweep adds permuted names
+    # beyond the bundled floor, de-duplicated against it
+    monkeypatch.setattr(kerberos, "seclists_userlist", lambda: None)
+    monkeypatch.setattr(kerberos, "name_corpora",
+                        lambda: (["Jon", "Brandon"], ["Snow", "Stark"]))
+    base = kerberos.load_userlist()                       # floor only
+    swept = kerberos.load_userlist(name_sweep=3)
+    assert swept[:len(base)] == base                      # floor preserved, first
+    assert swept[len(base):] == ["jon.snow", "jsnow", "jon.stark"]
+    # an explicit path ignores the sweep entirely
+    assert kerberos.load_userlist("/dev/null", name_sweep=50) == []

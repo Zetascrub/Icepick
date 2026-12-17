@@ -22,6 +22,7 @@ from icepick import (
     ad_enum,
     checks,
     crack,
+    harvest,
     hashes,
     kali_tools,
     kerberos,
@@ -873,9 +874,18 @@ def _realms_from_view(view: dict) -> list[str]:
                    if d.get("domain")})
 
 
+# Bounded blind first.last/flast sweep added to the Kerberos probe only on the
+# thorough tier (complete / --confirm, and not --gentle), so the default standard
+# run keeps its probe volume. Widens the common-name floor on any domain; an
+# operator with real OSINT names passes a precise --userlist instead. Tunable -
+# larger catches rarer name pairs at the cost of more AS-REQ volume.
+_KRB_NAME_SWEEP = 5000
+
+
 def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
                           userlist: str | None = None, emit: Emit | None = None,
-                          cancel: threading.Event | None = None) -> dict:
+                          cancel: threading.Event | None = None,
+                          name_sweep: int = 0) -> dict:
     """Second wave: on hosts exposing Kerberos (88), enumerate which candidate
     accounts exist via a no-pre-auth AS-REQ - read-only, no password sent, so no
     lockout - and flag AS-REP-roastable ones. Needs the realm, which the identity
@@ -889,7 +899,7 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
     for o in store.select(None, None, open_only=True):
         if (o.get("service") or "").lower() in _KRB_SERVICES or o["port"] == 88:
             krb_obs.setdefault(o["asset"], o)
-    users = kerberos.load_userlist(userlist)
+    users = kerberos.load_userlist(userlist, name_sweep=name_sweep)
     # Feed back accounts this run already discovered (enum4linux/nxc/ldap null
     # session, which run before this stage) so the AS-REP probe tests the real
     # directory, not only the static shortlist - this is where roastable service
@@ -901,6 +911,21 @@ def run_kerberos_userenum(ref: str, runs_dir: str = "runs",
         seen = {u.lower() for u in users}
         extra = [u for u in dict.fromkeys(discovered) if u.lower() not in seen]
         users += extra[:1500]  # shortcut: cap feedback at 1500, raise for a huge directory
+    # Harvest usernames the target publishes on its own web surface (email
+    # local-parts -> first.last / flast) and feed them to the probe. Passive: one
+    # GET per web host; a no-pre-auth AS-REQ never locks an account out.
+    web_urls = sorted({tools.web_url(o["asset"], o["port"], o.get("service") or "")
+                       for o in store.select(None, None, open_only=True)
+                       if webrecon.is_web_service(o.get("service"), o["port"])})
+    if web_urls:
+        harvested = harvest.harvest_web(web_urls)
+        if harvested:
+            seen = {u.lower() for u in users}
+            new = [u for u in harvested if u.lower() not in seen]
+            if new:
+                emit({"type": "info", "message": f"harvested {len(new)} username "
+                      "candidate(s) from the target's web surface"})
+                users += new[:500]
     if not realms or not krb_obs or not users:
         return view
 
@@ -973,7 +998,7 @@ _AD_CRED_SERVICES = ("smb", "ldap", "ad", "cifs", "microsoft-ds", "*")
 # do doesn't print a column of empty phases.
 _SELF_ANNOUNCING = {"follow-up", "research", "smb spider", "db loot",
                     "kerberos user-enum", "crack", "AD authed enum", "SMB authed enum",
-                    "kerberoast"}
+                    "MSSQL authed enum", "kerberoast"}
 
 
 def _authed_creds(credentials: Credentials | None, view: dict) -> list:
@@ -1016,6 +1041,7 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
     store.snapshot_history()
     executions: list[Execution] = []
     results: list[tuple[str, dict]] = []
+    trusts_done: set[str] = set()      # trusts are domain-wide: enumerate once per host
     for host, o in smb_obs.items():
         if cancel.is_set():
             break
@@ -1130,6 +1156,23 @@ def run_ad_authed_enum(ref: str, runs_dir: str = "runs",
                             res["identity"] = asf
                             attached = True
                         results.append((o["key"], res))
+                # Domain/forest trust topology (read-only), once per host.
+                if host not in trusts_done:
+                    trusts_done.add(host)
+                    trusts = ad_enum.domain_trusts(host, cred)
+                    if trusts:
+                        detail = [f"{t['partner']} ({t['direction']}, {t['kind']}"
+                                  + (", transitive)" if t["transitive"] else ")")
+                                  for t in trusts]
+                        emit({"type": "check", "asset": host, "port": o["port"],
+                              "check": "ad_domain_trust", "active": False,
+                              "verdict": "confirmed"})
+                        results.append((o["key"], {
+                            "check_id": "ad_domain_trust", "active": False,
+                            "title": f"Domain/forest trust(s): {len(trusts)}",
+                            "tool": "ldapsearch", "verdict": "confirmed",
+                            "detail": detail, "output": "; ".join(detail[:20]),
+                            "execution_id": ex.id}))
                 # Domain-wide AD hygiene (machine-account quota, krbtgt age, dup SPNs).
                 for dc in ad_enum.domain_checks(host, cred):
                     emit({"type": "check", "asset": host, "port": o["port"],
@@ -1298,6 +1341,86 @@ def run_smb_authed_enum(ref: str, runs_dir: str = "runs",
     return view
 
 
+def run_mssql_authed_enum(ref: str, runs_dir: str = "runs",
+                          credentials: Credentials | None = None,
+                          emit: Emit | None = None,
+                          cancel: threading.Event | None = None) -> dict:
+    """Credentialed MSSQL enumeration: on MSSQL hosts (1433), use the operator's or
+    a recovered credential to log in (Windows auth) and read-only enumerate the
+    databases, linked servers and sysadmin membership. Linked servers and sysadmin
+    are lateral-movement footholds. Enumeration only - no command execution. The
+    secret goes via stdin, never argv, so evidence stays secret-free."""
+    emit = emit or (lambda ev: None)
+    cancel = cancel or threading.Event()
+    ws, store, _ = _load(ref, runs_dir)
+    view = store.current_view()
+    creds = _authed_creds(credentials, view)
+    if not creds or not kali_tools.mssql_available():
+        return view
+    sql_obs: dict[str, dict] = {}
+    for o in store.select(None, None, open_only=True):
+        if o["port"] == 1433 or (o.get("service") or "").lower() in (
+                "ms-sql-s", "mssql", "ms-sql"):
+            sql_obs.setdefault(o["asset"], o)
+    if not sql_obs:
+        return view
+
+    emit({"type": "phase", "phase": f"MSSQL authed enum ({len(sql_obs)} host(s))"})
+    run_id = _make_run_id(store)
+    store.snapshot_history()
+    executions: list[Execution] = []
+    results: list[tuple[str, dict]] = []
+    for host, o in sql_obs.items():
+        if cancel.is_set():
+            break
+        for cred in creds:
+            info = kali_tools.mssql_enum(host, cred)
+            if not info or not info.get("auth"):
+                continue
+            dbs, links = info.get("databases", []), info.get("links", [])
+            sysadmin = info.get("sysadmin", False)
+            raw = json.dumps({"host": host, "login": cred.principal, "sysadmin": sysadmin,
+                              "databases": dbs, "linked_servers": links}, indent=2).encode()
+            rel, sha = ws.write_evidence(
+                "mssql", f"mssql-authed-{_slug(host)}-{run_id}.json", raw)
+            ex = Execution(
+                id=f"mssql-{_slug(host)}-{run_id}", module="kali_tools",
+                tool="mssqlclient", tool_version=nmap_version() or "unknown",
+                argv=["mssqlclient", "-windows-auth", f"{cred.principal}@{host}",
+                      "(enum databases/linked-servers/sysadmin)"],
+                started_at=_now(), ended_at=_now(), exit_code=0, status="completed",
+                stdout_sha256=sha, raw_outputs=[{"path": rel, "sha256": sha}])
+            executions.append(ex)
+            detail = [f"databases ({len(dbs)}): " + ", ".join(dbs[:20])] if dbs else []
+            if links:
+                detail.append("linked servers: " + ", ".join(links))
+                detail.append("high")        # lateral-movement foothold
+            if sysadmin:
+                detail.append("sysadmin")
+                detail.append("high")
+            emit({"type": "check", "asset": host, "port": o["port"],
+                  "check": "mssql_authed", "active": False, "verdict": "confirmed"})
+            results.append((o["key"], {
+                "check_id": "mssql_authed", "active": False,
+                "title": f"Authenticated MSSQL access: {cred.principal}"
+                         + (" (sysadmin)" if sysadmin else ""),
+                "tool": "mssqlclient", "verdict": "confirmed",
+                "detail": detail or ["authenticated"],
+                "output": f"login {cred.principal}; {len(dbs)} db(s); "
+                          f"{len(links)} linked server(s); sysadmin={sysadmin}",
+                "execution_id": ex.id}))
+            break                            # one working cred per host is enough
+    if not results:
+        emit({"type": "done", "status": "completed", "output_dir": str(ws.root)})
+        return view
+    store.record_checks_run(run_id, results, executions, confirm=False)
+    view = store.current_view()
+    write_exports(ws, view)
+    emit({"type": "done", "status": "completed", "output_dir": str(ws.root),
+          "mssql_hosts": len(sql_obs)})
+    return view
+
+
 def run_cred_tools(ref: str, runs_dir: str = "runs",
                    credentials: Credentials | None = None,
                    emit: Emit | None = None,
@@ -1428,7 +1551,7 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
              followup: bool = True, research: bool = True, smb_spider: bool = True,
              db_loot: bool = True, kerberos_enum: bool = True, do_crack: bool = True,
              crack_wordlist: str | None = None, crack_timeout: int = 300,
-             credentials: Credentials | None = None,
+             credentials: Credentials | None = None, userlist: str | None = None,
              emit: Emit | None = None, cancel: threading.Event | None = None) -> dict:
     """Auto-launch per-service deep enumeration on an existing assessment.
 
@@ -1459,7 +1582,10 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
          lambda: run_db_loot(ref, runs_dir, emit=emit, cancel=cancel)),
         # After checks: the identity model now has the realm from the LDAP pass.
         ("kerberos user-enum", do_checks and kerberos_enum,
-         lambda: run_kerberos_userenum(ref, runs_dir, emit=emit, cancel=cancel)),
+         lambda: run_kerberos_userenum(ref, runs_dir, userlist=userlist, emit=emit,
+                                       cancel=cancel,
+                                       name_sweep=_KRB_NAME_SWEEP if (confirm and not gentle)
+                                       else 0)),
         # Crack captured loot into live creds BEFORE the authed wave, so recovered
         # accounts flow straight into it. Self-skips without hashcat/wordlist/loot.
         ("crack", do_checks and do_crack and crack.available(),
@@ -1473,6 +1599,9 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
         ("SMB authed enum", do_checks,
          lambda: run_smb_authed_enum(ref, runs_dir, credentials=creds,
                                      emit=emit, cancel=cancel)),
+        ("MSSQL authed enum", do_checks,
+         lambda: run_mssql_authed_enum(ref, runs_dir, credentials=creds,
+                                       emit=emit, cancel=cancel)),
         ("kerberoast", do_checks,
          lambda: run_cred_tools(ref, runs_dir, credentials=creds,
                                 emit=emit, cancel=cancel)),
@@ -1510,6 +1639,8 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
                     ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
                 ("SMB authed enum", lambda: run_smb_authed_enum(
                     ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
+                ("MSSQL authed enum", lambda: run_mssql_authed_enum(
+                    ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
                 ("kerberoast", lambda: run_cred_tools(
                     ref, runs_dir, credentials=creds, emit=emit, cancel=cancel)),
             ):
@@ -1525,7 +1656,8 @@ def run_deep(ref: str, runs_dir: str = "runs", confirm: bool = False,
 def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool = False,
                   web: bool = True, do_checks: bool = True, do_crack: bool = True,
                   crack_wordlist: str | None = None, crack_timeout: int = 300,
-                  credentials: Credentials | None = None, emit: Emit | None = None,
+                  credentials: Credentials | None = None, userlist: str | None = None,
+                  emit: Emit | None = None,
                   cancel: threading.Event | None = None) -> dict:
     """Aim-and-enumerate: discover services, then auto-launch per-service deep
     enumeration in one engine-owned flow (design §4; UI-independent)."""
@@ -1538,7 +1670,7 @@ def run_enumerate(config: AssessmentConfig, confirm: bool = False, gentle: bool 
     return run_deep(assessment.output_dir, runs_dir, confirm=confirm, gentle=gentle,
                     web=web, do_checks=do_checks, do_crack=do_crack,
                     crack_wordlist=crack_wordlist, crack_timeout=crack_timeout,
-                    credentials=credentials, emit=emit, cancel=cancel)
+                    credentials=credentials, userlist=userlist, emit=emit, cancel=cancel)
 
 
 def load_view(ref: str, runs_dir: str = "runs") -> dict:

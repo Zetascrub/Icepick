@@ -313,6 +313,45 @@ def _filetime_age_days(ft: str) -> int | None:
     return int((now - unix) / 86400)
 
 
+# trustDirection / trustAttributes decode (MS-ADTS 6.1.6.7).
+_TRUST_DIR = {"0": "disabled", "1": "inbound", "2": "outbound", "3": "bidirectional"}
+_TRUST_ATTR_WITHIN_FOREST = 0x20     # intra-forest (parent/child)
+_TRUST_ATTR_FOREST_TRANSITIVE = 0x08  # cross-forest trust
+
+
+def domain_trusts(host: str, cred: Credential, timeout: int = 30) -> list[dict]:
+    """Trusted-domain objects (parent/child, external, forest) via authenticated
+    LDAP - read-only. Maps the trust topology an attacker pivots across; a tool
+    that enumerates each domain in isolation misses it. Returns
+    [{partner, direction, kind, transitive}]."""
+    basedn = _basedn(host, timeout)
+    if not basedn:
+        return []
+    dns = _dns_from_basedn(basedn)
+    out, _ = _ldapsearch(
+        host, f"{cred.username}@{dns}", cred.secret, basedn,
+        "(objectClass=trustedDomain)",
+        ["trustPartner", "trustDirection", "trustAttributes"], timeout=timeout)
+    trusts: list[dict] = []
+    for e in _parse_ldif(out):
+        partner = (e.get("trustpartner") or [""])[0].strip()
+        if not partner:
+            continue
+        try:
+            attr = int((e.get("trustattributes") or ["0"])[0] or 0)
+        except ValueError:
+            attr = 0
+        kind = ("forest" if attr & _TRUST_ATTR_FOREST_TRANSITIVE else
+                "intra-forest" if attr & _TRUST_ATTR_WITHIN_FOREST else "external")
+        trusts.append({
+            "partner": partner,
+            "direction": _TRUST_DIR.get((e.get("trustdirection") or ["0"])[0], "unknown"),
+            "kind": kind,
+            "transitive": bool(attr & (_TRUST_ATTR_WITHIN_FOREST
+                                       | _TRUST_ATTR_FOREST_TRANSITIVE))})
+    return trusts
+
+
 def domain_checks(host: str, cred: Credential, *, krbtgt_max_days: int = 180,
                   timeout: int = 30) -> list[dict]:
     """Read-only domain-wide AD hygiene checks over authenticated LDAP: machine-account
